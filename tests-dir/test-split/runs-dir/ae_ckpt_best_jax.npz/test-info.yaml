@@ -1,0 +1,954 @@
+ckpt_filename: ae_ckpt_best_jax.npz
+num_grasps_per_object: 1
+num_objects: 0
+num_skipped: 315
+sampling_time: N/A
+session_name: runs-dir
+skip_missing_enabled: true
+skipped_indices:
+- idx: 0
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Car/27e267f0570f121869a949ac99a843c4_0.0006406843.npy'''
+  reason: FileNotFoundError
+- idx: 1
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Car/5b265f93f6fb4045b41ed43178894af2_0.0012404274.npy'''
+  reason: FileNotFoundError
+- idx: 2
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Car/669043a8ce40d9d78781f76a6db4ab62_0.004773808.npy'''
+  reason: FileNotFoundError
+- idx: 3
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Car/8d25182a83eadf3b65656a35467c62d7_0.0020968337.npy'''
+  reason: FileNotFoundError
+- idx: 4
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Car/aeeb2fb31215f3249acee38782dd9680_0.0016447687.npy'''
+  reason: FileNotFoundError
+- idx: 5
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Car/aeeb2fb31215f3249acee38782dd9680_0.0016751919.npy'''
+  reason: FileNotFoundError
+- idx: 6
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Car/b7645cf6a5951d83ea20189afcde525_0.0004534922.npy'''
+  reason: FileNotFoundError
+- idx: 7
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Car/bf6e89e4fef8c547ff23af07d9064736_0.001008411.npy'''
+  reason: FileNotFoundError
+- idx: 8
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Car/d4586d32eec8134cba6d6cddf62a644b_0.0008152017.npy'''
+  reason: FileNotFoundError
+- idx: 9
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Car/d514864129f44931aa2c589772d7a017_0.0010084918.npy'''
+  reason: FileNotFoundError
+- idx: 10
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Car/d79570b1699c6c81aa2c589772d7a017_0.0009191047.npy'''
+  reason: FileNotFoundError
+- idx: 11
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Car/db8eb94d24f5d8a2350dd0b332d84c76_0.0008525179.npy'''
+  reason: FileNotFoundError
+- idx: 12
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Car/e1444e222e50a220f500cc506a763c18_0.0008833786.npy'''
+  reason: FileNotFoundError
+- idx: 13
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Car/e1444e222e50a220f500cc506a763c18_0.0010104449.npy'''
+  reason: FileNotFoundError
+- idx: 14
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Car/f47765d3d57f4ea8e0ed4664c59dfd1_0.0006768819.npy'''
+  reason: FileNotFoundError
+- idx: 15
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Car/f9c2bc7b4ef896e7146ff63b4c7525d9_0.0009981844.npy'''
+  reason: FileNotFoundError
+- idx: 16
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Donut/3fd993924ef28b30cb1981abcfe85234_0.0255650631.npy'''
+  reason: FileNotFoundError
+- idx: 17
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Donut/5c848a830ec567bb9220647403cfb896_0.000693299.npy'''
+  reason: FileNotFoundError
+- idx: 18
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Donut/615d0b4bbec771e99a6e43b878d5b335_0.0179108154.npy'''
+  reason: FileNotFoundError
+- idx: 19
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Donut/9f667b3d3941bcc322b13c48c34706de_0.0011728942.npy'''
+  reason: FileNotFoundError
+- idx: 20
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Donut/c6240441f9be5ad171fa3942fdf21d0b_0.0088537975.npy'''
+  reason: FileNotFoundError
+- idx: 21
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Donut/e95cdc472bc1c06eb29a0c6251df0453_0.0401289849.npy'''
+  reason: FileNotFoundError
+- idx: 22
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Donut/eed8823f3c060f7d1f933ebd223432ce_0.0003687156.npy'''
+  reason: FileNotFoundError
+- idx: 23
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Donut/eed8823f3c060f7d1f933ebd223432ce_0.0005830978.npy'''
+  reason: FileNotFoundError
+- idx: 24
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Donut/fabf4f7a56f75781c9c120e7b18610ad_1.68133e-05.npy'''
+  reason: FileNotFoundError
+- idx: 25
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/11448f34681c545439f3410d5f76299b_0.0147730353.npy'''
+  reason: FileNotFoundError
+- idx: 26
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/13123a44924ddd2fb9ecfc3b6497aac6_0.0173406653.npy'''
+  reason: FileNotFoundError
+- idx: 27
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/14fc5be1b05c2c0be85794c56c95b203_0.0059486498.npy'''
+  reason: FileNotFoundError
+- idx: 28
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/14fc5be1b05c2c0be85794c56c95b203_0.0095733411.npy'''
+  reason: FileNotFoundError
+- idx: 29
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/151fccb37c2d51b0b82fa571a1cdbf24_0.0001479194.npy'''
+  reason: FileNotFoundError
+- idx: 30
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/15330d6a853a08b1ab0b172d4dea80cd_0.01528825.npy'''
+  reason: FileNotFoundError
+- idx: 31
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/164b84d13b3d4650e096f6db40afe7bf_0.0043268076.npy'''
+  reason: FileNotFoundError
+- idx: 32
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/164b84d13b3d4650e096f6db40afe7bf_0.0122099207.npy'''
+  reason: FileNotFoundError
+- idx: 33
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/17edd5c46ad3e2bc438e7da932675db_0.0017483349.npy'''
+  reason: FileNotFoundError
+- idx: 34
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/17fb28fc98f1d23ff6c671f9e7ab953f_0.0012007764.npy'''
+  reason: FileNotFoundError
+- idx: 35
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/18d143526ccdf372e4a4db68bed2d14f_0.0150782944.npy'''
+  reason: FileNotFoundError
+- idx: 36
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/1a3efcaaf8db9957a010c31b9816f48b_0.0117890032.npy'''
+  reason: FileNotFoundError
+- idx: 37
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/1a622b84abb294515dbd53c7c10cfe76_0.0032439266.npy'''
+  reason: FileNotFoundError
+- idx: 38
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/1b00b9330763281f7a9f0bb7b1eb35a4_0.0033544231.npy'''
+  reason: FileNotFoundError
+- idx: 39
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/1b3cf1a9135e8f7a200c856a4ef1939f_0.0357111218.npy'''
+  reason: FileNotFoundError
+- idx: 40
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/1ce087aba42caa73b8152979f6537fad_0.0206602083.npy'''
+  reason: FileNotFoundError
+- idx: 41
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/1ce688d90a2010a69718283200011d2a_7.36252e-05.npy'''
+  reason: FileNotFoundError
+- idx: 42
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/1dc28ae9dcfc3d773487ed70d4534caf_0.0004489208.npy'''
+  reason: FileNotFoundError
+- idx: 43
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/1de5cd20277cf5b9dd3d821abaa89276_0.0063697967.npy'''
+  reason: FileNotFoundError
+- idx: 44
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/1e1c27c8b0e3d5bd34c9f6a7132b2c16_0.0017574659.npy'''
+  reason: FileNotFoundError
+- idx: 45
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/1f507b26c31ae69be42930af58a36dce_0.0194239624.npy'''
+  reason: FileNotFoundError
+- idx: 46
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/20d42e934260b59c53c0c910fd6231ef_0.0142771603.npy'''
+  reason: FileNotFoundError
+- idx: 47
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/22e4d7d512e706f76679facc1268a136_0.0121369362.npy'''
+  reason: FileNotFoundError
+- idx: 48
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/2357485f84531d2bd892434c673d29c8_0.0189566178.npy'''
+  reason: FileNotFoundError
+- idx: 49
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/241f204e0ac3f59417e9cb828e433d_0.0025547325.npy'''
+  reason: FileNotFoundError
+- idx: 50
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/247012532a6342f424afdcb79b0329d8_0.0020265962.npy'''
+  reason: FileNotFoundError
+- idx: 51
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/2777dfcee7d0f364b0d7b0d4230df8ca_0.0018023125.npy'''
+  reason: FileNotFoundError
+- idx: 52
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/2777dfcee7d0f364b0d7b0d4230df8ca_0.0019045373.npy'''
+  reason: FileNotFoundError
+- idx: 53
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/287c358c0079ea47a07fe9590ff61bf8_0.0012767704.npy'''
+  reason: FileNotFoundError
+- idx: 54
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/299a57d854a0a2f7c7171c90fff22933_0.0002977038.npy'''
+  reason: FileNotFoundError
+- idx: 55
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/29a0107981f05b3f83fbe429fdbcd2f_0.0081049243.npy'''
+  reason: FileNotFoundError
+- idx: 56
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/29f5cfcef7272f1f640578ae55230ebc_0.0223355296.npy'''
+  reason: FileNotFoundError
+- idx: 57
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/2a457d1b101705c445bdacf7bcfe36bf_0.0239248857.npy'''
+  reason: FileNotFoundError
+- idx: 58
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/2b1c384f0ff46e52e1ee9a223d7d5c9c_0.0069755596.npy'''
+  reason: FileNotFoundError
+- idx: 59
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/2b1c384f0ff46e52e1ee9a223d7d5c9c_0.0105720133.npy'''
+  reason: FileNotFoundError
+- idx: 60
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/2c35cb5e74bb124d174a386e3487df9b_0.000943428.npy'''
+  reason: FileNotFoundError
+- idx: 61
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/2cc89ec35553b220c7a54cd40ad298ef_0.0002618068.npy'''
+  reason: FileNotFoundError
+- idx: 62
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/2d5d4d79cd464298566636e42679cc7f_0.0120596714.npy'''
+  reason: FileNotFoundError
+- idx: 63
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/34715b469341fd4ce4b68d3b17c43658_0.0060539452.npy'''
+  reason: FileNotFoundError
+- idx: 64
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/367fbaea8743ec1cc98452c8fce6b43_0.0013906944.npy'''
+  reason: FileNotFoundError
+- idx: 65
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/39b54fd684a4ed3e6f0a9a10dc885e17_0.0148694694.npy'''
+  reason: FileNotFoundError
+- idx: 66
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/39e61115ba9df4d3cf75707bd872e2b3_0.0085579023.npy'''
+  reason: FileNotFoundError
+- idx: 67
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/3b2bddb0e8ff57c85831a0624cf5a945_0.0219755535.npy'''
+  reason: FileNotFoundError
+- idx: 68
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/3e64b275e8ca0fd6c15df58910515c8b_0.0069282424.npy'''
+  reason: FileNotFoundError
+- idx: 69
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/42d4c54e357eae5a48f6ba3cefa3ac08_0.0186264209.npy'''
+  reason: FileNotFoundError
+- idx: 70
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/42fbd782557fc2a4a59beaee0a0099fc_0.0002320061.npy'''
+  reason: FileNotFoundError
+- idx: 71
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/42fbd782557fc2a4a59beaee0a0099fc_0.0004178122.npy'''
+  reason: FileNotFoundError
+- idx: 72
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/454a88f4b2fe4472f9cacf0b2853f40_0.0133576922.npy'''
+  reason: FileNotFoundError
+- idx: 73
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/4618d2a74e83e471cd6c695b8c795149_0.0061900323.npy'''
+  reason: FileNotFoundError
+- idx: 74
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/4618d2a74e83e471cd6c695b8c795149_0.0084511261.npy'''
+  reason: FileNotFoundError
+- idx: 75
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/47af34e839efb8170c4dc29dcb8409_0.0007715658.npy'''
+  reason: FileNotFoundError
+- idx: 76
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/495d18f8ef510948871f77b17b1d465e_0.0062627944.npy'''
+  reason: FileNotFoundError
+- idx: 77
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/495e5abfb57f04ba6bb5dc693bf723b4_0.0022612585.npy'''
+  reason: FileNotFoundError
+- idx: 78
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/4d0be47e439939c9c7adaa4d9ec4f2ea_0.0015200347.npy'''
+  reason: FileNotFoundError
+- idx: 79
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/4d3dde22f529195bc887d5d9a11f3155_0.0092685212.npy'''
+  reason: FileNotFoundError
+- idx: 80
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/4f32dbd23e3eb4926c5288a179439e54_0.0009137383.npy'''
+  reason: FileNotFoundError
+- idx: 81
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/4f3575df3821e08c466909b3e9553909_0.0004654889.npy'''
+  reason: FileNotFoundError
+- idx: 82
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/53472fa8e6854583507c7db13ddf387_0.0044466418.npy'''
+  reason: FileNotFoundError
+- idx: 83
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/53bdcb3c0b28a51b580ee4476b0b0ff_0.0120929149.npy'''
+  reason: FileNotFoundError
+- idx: 84
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/54c646ab27c11ddbd6e6eaeb114382d5_0.0007614742.npy'''
+  reason: FileNotFoundError
+- idx: 85
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/56517e22979b563460ac9d6174947ab2_0.0002647453.npy'''
+  reason: FileNotFoundError
+- idx: 86
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/586c7bf2742c298e1b481d3f12466062_0.0259251226.npy'''
+  reason: FileNotFoundError
+- idx: 87
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/58a6824cc9bc3ea88ca14ae0a3be12_0.0002675847.npy'''
+  reason: FileNotFoundError
+- idx: 88
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/58d5c8ca6b0b64b46436916a86a90ed7_0.0259977797.npy'''
+  reason: FileNotFoundError
+- idx: 89
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/59c7c6a65cf462be43acec71ba42b6b7_0.0140951996.npy'''
+  reason: FileNotFoundError
+- idx: 90
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/5a13f7551c20eb29f3ebfe51dc60263e_0.0126577837.npy'''
+  reason: FileNotFoundError
+- idx: 91
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/5ae66652ee56ec67ab0b172d4dea80cd_0.0298658171.npy'''
+  reason: FileNotFoundError
+- idx: 92
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/5f3d96b9e181e2b9f26c7294cd49b3a5_0.0004610928.npy'''
+  reason: FileNotFoundError
+- idx: 93
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/5f3d96b9e181e2b9f26c7294cd49b3a5_0.0012874346.npy'''
+  reason: FileNotFoundError
+- idx: 94
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/5fb5b09b324dc153ed883f1f11a51185_0.0097121027.npy'''
+  reason: FileNotFoundError
+- idx: 95
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/62b25a5e3119b8409023147b38c03c9f_0.0148016323.npy'''
+  reason: FileNotFoundError
+- idx: 96
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/63e5805f8bd216313bba289a9fdd2a7d_0.0002083487.npy'''
+  reason: FileNotFoundError
+- idx: 97
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/64690e8eb7567389f8a97f238a8ceb14_0.0102154831.npy'''
+  reason: FileNotFoundError
+- idx: 98
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/67e882442eb4c03255e8ddeaf1791474_0.0156634603.npy'''
+  reason: FileNotFoundError
+- idx: 99
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/6da67be7e83afd3be3b927dfeefbac4e_0.0081070607.npy'''
+  reason: FileNotFoundError
+- idx: 100
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/718ebcda915e18c4346ed9821e11e90_0.01497624.npy'''
+  reason: FileNotFoundError
+- idx: 101
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/7304223da605ff17bc2734f5c836b6_0.0068220097.npy'''
+  reason: FileNotFoundError
+- idx: 102
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/73c23225410df0a36187099ffa683c_0.0007155938.npy'''
+  reason: FileNotFoundError
+- idx: 103
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/74eeef3fb670363550d5454e56d54b19_0.0003951439.npy'''
+  reason: FileNotFoundError
+- idx: 104
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/76005568c6a76385c8f56abbf37ac61c_0.012210752.npy'''
+  reason: FileNotFoundError
+- idx: 105
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/7629a6fffbc4156d46581a3c50671c03_0.0092236146.npy'''
+  reason: FileNotFoundError
+- idx: 106
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/7a6b074fec1b8b9c810b27ad0ef73ed_0.0038011843.npy'''
+  reason: FileNotFoundError
+- idx: 107
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/7df09674bc991904c78df40cf2e9097a_0.0002957021.npy'''
+  reason: FileNotFoundError
+- idx: 108
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/7eea1028151a94d2b330d218c8e99f9b_0.0231259478.npy'''
+  reason: FileNotFoundError
+- idx: 109
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/8007344358703f62d26c7f75d64f049f_0.0001955795.npy'''
+  reason: FileNotFoundError
+- idx: 110
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/801b1a02bb7225a1cb785c160642ee24_0.0095094926.npy'''
+  reason: FileNotFoundError
+- idx: 111
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/82d567ba58024c5cab0b172d4dea80cd_0.0202691363.npy'''
+  reason: FileNotFoundError
+- idx: 112
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/82d567ba58024c5cab0b172d4dea80cd_0.025335999.npy'''
+  reason: FileNotFoundError
+- idx: 113
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/82edd31783edc77018a5de3a5f9a5881_0.0101120671.npy'''
+  reason: FileNotFoundError
+- idx: 114
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/82edd31783edc77018a5de3a5f9a5881_0.0123522191.npy'''
+  reason: FileNotFoundError
+- idx: 115
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/86d4cf0d079296097b8719315327c582_0.0002248268.npy'''
+  reason: FileNotFoundError
+- idx: 116
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/86fffd7992bcf081eb4d90d878fc8d02_0.0187982875.npy'''
+  reason: FileNotFoundError
+- idx: 117
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/894e47a6adb76680d4eb7e68e898dc44_0.0002283796.npy'''
+  reason: FileNotFoundError
+- idx: 118
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/91b857a748f0ccf2ab0b172d4dea80cd_0.0118878513.npy'''
+  reason: FileNotFoundError
+- idx: 119
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/91b857a748f0ccf2ab0b172d4dea80cd_0.0195618576.npy'''
+  reason: FileNotFoundError
+- idx: 120
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/9728d5d4ba7fc664aa4473b82fdc5099_0.0023177895.npy'''
+  reason: FileNotFoundError
+- idx: 121
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/9785a579ea791039c639c533e8b5aec1_0.0152873478.npy'''
+  reason: FileNotFoundError
+- idx: 122
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/97e94d800fd6dc07dbaa6d42a4980930_0.0262954009.npy'''
+  reason: FileNotFoundError
+- idx: 123
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/98af2e94b341506110f613effd6beb13_0.0010471901.npy'''
+  reason: FileNotFoundError
+- idx: 124
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/9a4e14333ed69acac2e7d069edab0831_0.0176584985.npy'''
+  reason: FileNotFoundError
+- idx: 125
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/9a74367883e1a552a8b411915b2949d6_0.0020316993.npy'''
+  reason: FileNotFoundError
+- idx: 126
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/9c6176af3ee3918d6140d56bf601ecf2_0.0002105994.npy'''
+  reason: FileNotFoundError
+- idx: 127
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/9cd223dd78199526628b49aa3b6c49c1_0.0003797295.npy'''
+  reason: FileNotFoundError
+- idx: 128
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/9eb06745445806576e14170ade57410_6.46019e-05.npy'''
+  reason: FileNotFoundError
+- idx: 129
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/9ef061efe37e9889d7c51311132e27a8_0.0196478582.npy'''
+  reason: FileNotFoundError
+- idx: 130
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/a3d3ce1084c2dc3457cd4ef590dc070_0.0006039209.npy'''
+  reason: FileNotFoundError
+- idx: 131
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/a923fbd2327097c6e95cd0dc8c2f0e83_0.008649181.npy'''
+  reason: FileNotFoundError
+- idx: 132
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/a9f5cc366477d4fdd04e104d8227403d_0.0120978623.npy'''
+  reason: FileNotFoundError
+- idx: 133
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/aa2967d0f626a25d4944dd719bbbb41f_0.0006788968.npy'''
+  reason: FileNotFoundError
+- idx: 134
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/aa3a33417e6130617b6fd5468f603b31_0.0081886438.npy'''
+  reason: FileNotFoundError
+- idx: 135
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/aa3a33417e6130617b6fd5468f603b31_0.0108619603.npy'''
+  reason: FileNotFoundError
+- idx: 136
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/abf7b0383a0e774874c5f7c7c2978e32_0.0083109025.npy'''
+  reason: FileNotFoundError
+- idx: 137
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/abf7b0383a0e774874c5f7c7c2978e32_0.0094643449.npy'''
+  reason: FileNotFoundError
+- idx: 138
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/ace4b18e154034962f2b0fc30f2b19b3_0.0008194023.npy'''
+  reason: FileNotFoundError
+- idx: 139
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/afe6f09994167e4cf3f51f5f4366eef1_0.0037594617.npy'''
+  reason: FileNotFoundError
+- idx: 140
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/b013611488840eca99adf2c76503251_0.0096110139.npy'''
+  reason: FileNotFoundError
+- idx: 141
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/b17b4b2ba828c9a918ad6112e1aea115_0.0007570553.npy'''
+  reason: FileNotFoundError
+- idx: 142
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/b17dacf84762204838b5978c14482350_0.0037295725.npy'''
+  reason: FileNotFoundError
+- idx: 143
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/b2c6a4e5324c91db573f2542f2bf2b3a_0.0145547781.npy'''
+  reason: FileNotFoundError
+- idx: 144
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/b319fed4dd2b4495f2a30e777184d6d2_0.0086936455.npy'''
+  reason: FileNotFoundError
+- idx: 145
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/b319fed4dd2b4495f2a30e777184d6d2_0.0192892908.npy'''
+  reason: FileNotFoundError
+- idx: 146
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/b47e020ebdbd90197a31dd5af93fdb5c_0.017053007.npy'''
+  reason: FileNotFoundError
+- idx: 147
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/b5f6fd84a3f44ddb1aa47689117a61e1_0.0001846182.npy'''
+  reason: FileNotFoundError
+- idx: 148
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/b806daf849a5dba289c212008d2a390e_0.0092436138.npy'''
+  reason: FileNotFoundError
+- idx: 149
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/b82fda8e17a18fe89c3246aeea421e95_0.0011993371.npy'''
+  reason: FileNotFoundError
+- idx: 150
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/bb6af0aea6bd2381b0d7b0d4230df8ca_0.0007391909.npy'''
+  reason: FileNotFoundError
+- idx: 151
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/bdffc02ab69552091185c4b7285136bf_0.0018192397.npy'''
+  reason: FileNotFoundError
+- idx: 152
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/c37af66e148ea326bafe6fce42718565_0.0008905255.npy'''
+  reason: FileNotFoundError
+- idx: 153
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/c3d3b9e2d097202a3f8f528a267748f_0.0184453122.npy'''
+  reason: FileNotFoundError
+- idx: 154
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/c6f6349d6b62f58460ddc468fe733ed1_0.0063190261.npy'''
+  reason: FileNotFoundError
+- idx: 155
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/c8309234b360aa2c747803756378b292_0.0262398698.npy'''
+  reason: FileNotFoundError
+- idx: 156
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/c8440e1075b1b44522de187cba227ff8_0.0089838372.npy'''
+  reason: FileNotFoundError
+- idx: 157
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/c8440e1075b1b44522de187cba227ff8_0.0222437428.npy'''
+  reason: FileNotFoundError
+- idx: 158
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/caed57aed39be7f21c9c158082d8e4b7_0.0064266651.npy'''
+  reason: FileNotFoundError
+- idx: 159
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/caed57aed39be7f21c9c158082d8e4b7_0.0079265963.npy'''
+  reason: FileNotFoundError
+- idx: 160
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/cb090bd99ed76f9689661310be87a70d_0.0001569955.npy'''
+  reason: FileNotFoundError
+- idx: 161
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/cbf882bb587f440fe4fe103fdbd20df6_0.0001101972.npy'''
+  reason: FileNotFoundError
+- idx: 162
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/cc691d9e8e189ce47a381a112bfd785_0.0004760687.npy'''
+  reason: FileNotFoundError
+- idx: 163
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/cca6d375c8fca7f6aed37039a6a9babb_0.0129308164.npy'''
+  reason: FileNotFoundError
+- idx: 164
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/cd2a34f2bb7b6156409ef742e6ff3cdd_0.0075632748.npy'''
+  reason: FileNotFoundError
+- idx: 165
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/cf23c6c607e4334330579b4664240e30_0.0005207885.npy'''
+  reason: FileNotFoundError
+- idx: 166
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/d20ff8d7e4c35a4b8616e3053247e2cc_0.0204828558.npy'''
+  reason: FileNotFoundError
+- idx: 167
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/d2d90e352b2d0533ab0b172d4dea80cd_0.0081537797.npy'''
+  reason: FileNotFoundError
+- idx: 168
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/d4821b67372e0cb11d0d90e99ca53e85_0.0043284162.npy'''
+  reason: FileNotFoundError
+- idx: 169
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/d4a1b5ef035650a51021cd55d164c0ed_0.000462563.npy'''
+  reason: FileNotFoundError
+- idx: 170
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/d555f1c62be56e92fd99188d937624c5_0.0162060971.npy'''
+  reason: FileNotFoundError
+- idx: 171
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/d704bd761f210eace8fc8ba66a750ce8_0.0005429138.npy'''
+  reason: FileNotFoundError
+- idx: 172
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/d8a4738725ab65ec5dd1ea17c5fa60cc_0.0077566192.npy'''
+  reason: FileNotFoundError
+- idx: 173
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/da0f6b3a375a7e77e963c7e7c24b8dcd_0.0146641223.npy'''
+  reason: FileNotFoundError
+- idx: 174
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/dbcd5a88a9d4f1d7579cfe4420588034_0.0192609516.npy'''
+  reason: FileNotFoundError
+- idx: 175
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/dc264eab83ca12b3da4c0d8596dff972_0.0023363105.npy'''
+  reason: FileNotFoundError
+- idx: 176
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/dd3a153e99f82fce77803067fd5b3541_0.0005826855.npy'''
+  reason: FileNotFoundError
+- idx: 177
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/dd67a2225e7b61c162682d6b7b4ec83_0.0066582947.npy'''
+  reason: FileNotFoundError
+- idx: 178
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/e09beec44477a9b35ce5ba8cdd93a9aa_0.0025122023.npy'''
+  reason: FileNotFoundError
+- idx: 179
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/e3a6e0216ce1b9f4b4bb73dbde2fe319_0.0072505364.npy'''
+  reason: FileNotFoundError
+- idx: 180
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/e5559cd005d5c4942a7b0c74c5f22fc4_0.0147230806.npy'''
+  reason: FileNotFoundError
+- idx: 181
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/e55ececde88255b93e73f3893a7337bb_0.015204436.npy'''
+  reason: FileNotFoundError
+- idx: 182
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/e5d666a9b3aceaa2626c1b61fb70e077_0.02112243.npy'''
+  reason: FileNotFoundError
+- idx: 183
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/e5dfcef468ce5f759f94dc38778e96ab_0.0008600618.npy'''
+  reason: FileNotFoundError
+- idx: 184
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/e6b92cc71ad04a775872a8d7ae27b927_0.0198796731.npy'''
+  reason: FileNotFoundError
+- idx: 185
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/e755e5704beaa9dda50b88953d263a42_0.0108084481.npy'''
+  reason: FileNotFoundError
+- idx: 186
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/e780c768d46d62851080cf4f7a24941e_0.0176454951.npy'''
+  reason: FileNotFoundError
+- idx: 187
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/e9e28a11f71337fc201115f39f20d1ff_0.0005610947.npy'''
+  reason: FileNotFoundError
+- idx: 188
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/eac2674603010ed2badbb6f45445bb76_0.0020081972.npy'''
+  reason: FileNotFoundError
+- idx: 189
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/eb40ff52dfb833aac7adaa4d9ec4f2ea_0.0007747852.npy'''
+  reason: FileNotFoundError
+- idx: 190
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/eb754e333dea8ad81b59305ad07abc8b_0.0167823534.npy'''
+  reason: FileNotFoundError
+- idx: 191
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/eb9a67a770d9a4b151b7898ca183dc1_0.0115440367.npy'''
+  reason: FileNotFoundError
+- idx: 192
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/ec0b53bf11c95d6ff5cb195400005fbd_0.0007826012.npy'''
+  reason: FileNotFoundError
+- idx: 193
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/ed35ed3a7c8824e5996bace9c8deb982_0.0222476498.npy'''
+  reason: FileNotFoundError
+- idx: 194
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/eda651202abbb90c94daa4565dd30535_0.0252104006.npy'''
+  reason: FileNotFoundError
+- idx: 195
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/eeed7789684ca4a470f9ed41913e458a_1.25548e-05.npy'''
+  reason: FileNotFoundError
+- idx: 196
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/ef108ed48f306268dc2899f75964481_0.0015251315.npy'''
+  reason: FileNotFoundError
+- idx: 197
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/f496fa98fb41f6b1ea5768960d4a805c_0.0027905436.npy'''
+  reason: FileNotFoundError
+- idx: 198
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/f5fc954736b06be15fd06491ae919ea3_0.02390522.npy'''
+  reason: FileNotFoundError
+- idx: 199
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/f811252fcd1f7d686845a0762dd07baf_0.0086296035.npy'''
+  reason: FileNotFoundError
+- idx: 200
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/f862d2b1189f9dc416a464bb634a1dba_0.0003465062.npy'''
+  reason: FileNotFoundError
+- idx: 201
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/f9520f5202bc292e6c1569b7b1c9146a_0.0007639307.npy'''
+  reason: FileNotFoundError
+- idx: 202
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/f9c965b45afa9b15ebbef56ea25e4b3_0.0116351336.npy'''
+  reason: FileNotFoundError
+- idx: 203
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/fada5ad34edf3c2937a29bd7a0a5fc41_0.0068599294.npy'''
+  reason: FileNotFoundError
+- idx: 204
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/faf6debac28d2b124233a6cfd3095322_0.0265566519.npy'''
+  reason: FileNotFoundError
+- idx: 205
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/fb641fe28d0f5e73d51fce576fbd4600_0.0013707039.npy'''
+  reason: FileNotFoundError
+- idx: 206
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/fc9dc2b33ac96e41e2dc67b821479cc4_0.019794486.npy'''
+  reason: FileNotFoundError
+- idx: 207
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Laptop/fd2f7a1c6eb7a0d4803dd502eefd8dc3_0.0010594774.npy'''
+  reason: FileNotFoundError
+- idx: 208
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Pencil/1199a072702783fca326b007412ad4b1_0.0215814447.npy'''
+  reason: FileNotFoundError
+- idx: 209
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Pencil/163034d9b96201beba48c111b1850fd_0.0535515018.npy'''
+  reason: FileNotFoundError
+- idx: 210
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Pencil/16bfbe99ccb1ed2cf54e1b6f41fdd78a_0.0387722188.npy'''
+  reason: FileNotFoundError
+- idx: 211
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Pencil/1bf3d5cc59b63cd6e979876000467c9c_0.0064125303.npy'''
+  reason: FileNotFoundError
+- idx: 212
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Pencil/219ce66612fd8d5499595b5eac8bb350_0.042862581.npy'''
+  reason: FileNotFoundError
+- idx: 213
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Pencil/21b24d7acc390a3972a5c49c981e6593_0.0236036994.npy'''
+  reason: FileNotFoundError
+- idx: 214
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Pencil/227ed5be9d4981e57c2d6ee0f8315ede_0.0012443966.npy'''
+  reason: FileNotFoundError
+- idx: 215
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Pencil/23e2046a065ce27522877e5441bbb8bd_0.0368841467.npy'''
+  reason: FileNotFoundError
+- idx: 216
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Pencil/2a49f4f2ad923b77a1c637e821f12a67_0.0061270235.npy'''
+  reason: FileNotFoundError
+- idx: 217
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Pencil/2a49f4f2ad923b77a1c637e821f12a67_0.0079544987.npy'''
+  reason: FileNotFoundError
+- idx: 218
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Pencil/2b5dd21c9645c4c45ad909ab756c9f8b_0.000456158.npy'''
+  reason: FileNotFoundError
+- idx: 219
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Pencil/2b5dd21c9645c4c45ad909ab756c9f8b_0.0006731877.npy'''
+  reason: FileNotFoundError
+- idx: 220
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Pencil/3537584773badbfde015d304bda1df1d_0.0006127053.npy'''
+  reason: FileNotFoundError
+- idx: 221
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Pencil/370867e6cf6f4ef8b5f19880cadbe491_0.0053479531.npy'''
+  reason: FileNotFoundError
+- idx: 222
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Pencil/3a647e754130d4266d400c53630ac401_0.0108160297.npy'''
+  reason: FileNotFoundError
+- idx: 223
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Pencil/3f49e3df38acc6b0d3974d4fce0adc53_0.0002738291.npy'''
+  reason: FileNotFoundError
+- idx: 224
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Pencil/4a06b2376ec1d05b3fd75834ebd059c4_0.0001169915.npy'''
+  reason: FileNotFoundError
+- idx: 225
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Pencil/4bd3c433c5888d04c39ad9186be3fec9_0.0511701561.npy'''
+  reason: FileNotFoundError
+- idx: 226
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Pencil/5351e7432492a2d9c5a0ee4d02b25563_0.00052518.npy'''
+  reason: FileNotFoundError
+- idx: 227
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Pencil/5351e7432492a2d9c5a0ee4d02b25563_0.0006354444.npy'''
+  reason: FileNotFoundError
+- idx: 228
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Pencil/541832c4bc43fa818ab1eb18c5f53fa_0.0001998977.npy'''
+  reason: FileNotFoundError
+- idx: 229
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Pencil/5580924f960463d5aa26b0b13ca3661_0.0611174577.npy'''
+  reason: FileNotFoundError
+- idx: 230
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Pencil/5715a65412125ba75088a2f36f524b7d_0.0099959236.npy'''
+  reason: FileNotFoundError
+- idx: 231
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Pencil/5db4780fb3202c845cf9a6bcc38ca7cc_0.1743415566.npy'''
+  reason: FileNotFoundError
+- idx: 232
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Pencil/641f2e1d13875de4405738a4d4d0fc7f_0.0128945104.npy'''
+  reason: FileNotFoundError
+- idx: 233
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Pencil/64931cef8097da781b42cc426459cc26_0.0012165916.npy'''
+  reason: FileNotFoundError
+- idx: 234
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Pencil/6571b20bc739a9f9405738a4d4d0fc7f_0.0220969728.npy'''
+  reason: FileNotFoundError
+- idx: 235
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Pencil/657f4ceae6dfd569e4a0343342fcaf0_0.0179033218.npy'''
+  reason: FileNotFoundError
+- idx: 236
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Pencil/6639c01d743afc72c91b64488bbe5573_0.0001920321.npy'''
+  reason: FileNotFoundError
+- idx: 237
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Pencil/66a47e61a76c12d878fb37c7a4fa99b8_0.0499688769.npy'''
+  reason: FileNotFoundError
+- idx: 238
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Pencil/66f8756bf4ab28d1782557e7a01bec2e_0.0003282367.npy'''
+  reason: FileNotFoundError
+- idx: 239
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Pencil/6712613a93a9cf0d398968fd209b2972_0.0235909151.npy'''
+  reason: FileNotFoundError
+- idx: 240
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Pencil/67ed8e9cca1e1e89c890e9e5b63a07d7_0.0016147747.npy'''
+  reason: FileNotFoundError
+- idx: 241
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Pencil/6db9d631ff966a5b6e839cadad6117f7_0.0012403502.npy'''
+  reason: FileNotFoundError
+- idx: 242
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Pencil/6de63a5f1874884324f58288a11555cb_0.0044145537.npy'''
+  reason: FileNotFoundError
+- idx: 243
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Pencil/6de63a5f1874884324f58288a11555cb_0.0050730992.npy'''
+  reason: FileNotFoundError
+- idx: 244
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Pencil/6fa71ae77dd291c15b17c2a5cd4d64a1_0.0408126385.npy'''
+  reason: FileNotFoundError
+- idx: 245
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Pencil/7635c709c0c0f17a93680c5a9a367b4a_0.000365611.npy'''
+  reason: FileNotFoundError
+- idx: 246
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Pencil/782d9897f5add67ff62a9172c29ee54f_0.0068500954.npy'''
+  reason: FileNotFoundError
+- idx: 247
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Pencil/7ad3f75b58b4c170f5304dc8cfbb76e1_0.0448600819.npy'''
+  reason: FileNotFoundError
+- idx: 248
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Pencil/7eaca9a2ff3a8bda79c6dd4823b456a9_0.0551146517.npy'''
+  reason: FileNotFoundError
+- idx: 249
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Pencil/8074afcf6a37f4147e9151ed018cea4_0.0003190158.npy'''
+  reason: FileNotFoundError
+- idx: 250
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Pencil/8367ffab27bf74475fc48afee309ebd5_0.002124225.npy'''
+  reason: FileNotFoundError
+- idx: 251
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Pencil/839923a17af633dfb29a5ca18b250f3b_0.0001865515.npy'''
+  reason: FileNotFoundError
+- idx: 252
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Pencil/83cb9de7071ef25a6ef3e946e96cc65c_0.0010167558.npy'''
+  reason: FileNotFoundError
+- idx: 253
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Pencil/87593298595dfd9824c5e2f912285e29_0.0005783503.npy'''
+  reason: FileNotFoundError
+- idx: 254
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Pencil/8bf01717c0d166fd271f8bae2df0a074_0.0445665768.npy'''
+  reason: FileNotFoundError
+- idx: 255
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Pencil/8c84c47315c6f4422e46c5f5500a7c31_0.0003674395.npy'''
+  reason: FileNotFoundError
+- idx: 256
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Pencil/8d0354dfa8c3ee8e62bbb378da4fdb53_0.0889157054.npy'''
+  reason: FileNotFoundError
+- idx: 257
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Pencil/8d38d165a79729b063915d3d0e86b8e1_0.0162370511.npy'''
+  reason: FileNotFoundError
+- idx: 258
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Pencil/8e41e635833699d72eb0505088d40b01_0.000336805.npy'''
+  reason: FileNotFoundError
+- idx: 259
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Pencil/8fe50e032e11a11ec55ebd33a2e21af7_0.0049998183.npy'''
+  reason: FileNotFoundError
+- idx: 260
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Pencil/90fe992837b6236bc7646f006e91923f_0.0008045638.npy'''
+  reason: FileNotFoundError
+- idx: 261
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Pencil/91bf9fb8d545a2ab17217386867d08cc_5.52186e-05.npy'''
+  reason: FileNotFoundError
+- idx: 262
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Pencil/984efc86e4c094333cbb9b2355ce3eb8_0.0278535578.npy'''
+  reason: FileNotFoundError
+- idx: 263
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Pencil/99e6ae038de18ef1f286a2b2bf6f4b73_0.0316777619.npy'''
+  reason: FileNotFoundError
+- idx: 264
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Pencil/9ff1c3a225933646d95cbd7188c1a0ec_0.0135187173.npy'''
+  reason: FileNotFoundError
+- idx: 265
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Pencil/a0f6c31cb843bb36e6277a09e44dcf27_0.0019818728.npy'''
+  reason: FileNotFoundError
+- idx: 266
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Pencil/a10b93b119fe2c9db594bbf2c494ab81_0.0002225215.npy'''
+  reason: FileNotFoundError
+- idx: 267
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Pencil/a10b93b119fe2c9db594bbf2c494ab81_0.0003298233.npy'''
+  reason: FileNotFoundError
+- idx: 268
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Pencil/a5a31d0573ff268c6d0f5b53cebca098_0.0186851467.npy'''
+  reason: FileNotFoundError
+- idx: 269
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Pencil/a6a2bfb5003c7812e4ed148c36c1d02e_0.0001611357.npy'''
+  reason: FileNotFoundError
+- idx: 270
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Pencil/a7787ba523465ea1ef2e227a41551d79_0.0004025215.npy'''
+  reason: FileNotFoundError
+- idx: 271
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Pencil/a95dd52a76a3dff5513c73fd461b230a_2.96102e-05.npy'''
+  reason: FileNotFoundError
+- idx: 272
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Pencil/aa36574169cb624dd3adf3090c701f7_4.84361e-05.npy'''
+  reason: FileNotFoundError
+- idx: 273
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Pencil/aa36574169cb624dd3adf3090c701f7_4.8723e-05.npy'''
+  reason: FileNotFoundError
+- idx: 274
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Pencil/b0c10d29be15317b8f95db010cd08ee9_0.0445641622.npy'''
+  reason: FileNotFoundError
+- idx: 275
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Pencil/b8e65485504399d97409eda897a032a1_6.32683e-05.npy'''
+  reason: FileNotFoundError
+- idx: 276
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Pencil/c0479deba016f81ee8ce293298cb8c1f_0.0026020797.npy'''
+  reason: FileNotFoundError
+- idx: 277
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Pencil/c22d177a994f375e13b26514934fe9c4_0.0001937563.npy'''
+  reason: FileNotFoundError
+- idx: 278
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Pencil/c2c4f86abbf038e5af3fff96383de017_0.0103036078.npy'''
+  reason: FileNotFoundError
+- idx: 279
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Pencil/ca1d3369cce99790cc49567b27f202c2_0.0003220062.npy'''
+  reason: FileNotFoundError
+- idx: 280
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Pencil/cdb82f4b34804520821a29f3de4d7cce_0.0652223718.npy'''
+  reason: FileNotFoundError
+- idx: 281
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Pencil/ce40aed68a22dfa52baa6b8aa1acece9_0.0428844916.npy'''
+  reason: FileNotFoundError
+- idx: 282
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Pencil/d0ce65bd6a1d403815a69a2b87020ac_0.0001138388.npy'''
+  reason: FileNotFoundError
+- idx: 283
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Pencil/d1e4af76761bc99196f9ae6927d24261_0.0025772625.npy'''
+  reason: FileNotFoundError
+- idx: 284
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Pencil/d22cfab6479b8ec2741e88434245c899_0.0001120415.npy'''
+  reason: FileNotFoundError
+- idx: 285
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Pencil/d294fd4bca461b1d1f03fbe6090ffd40_0.0028264822.npy'''
+  reason: FileNotFoundError
+- idx: 286
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Pencil/d962ac6117eb8890c2c72e575af174cd_0.0001212362.npy'''
+  reason: FileNotFoundError
+- idx: 287
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Pencil/d962ac6117eb8890c2c72e575af174cd_7.24284e-05.npy'''
+  reason: FileNotFoundError
+- idx: 288
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Pencil/db1789ea92d69c2acfdeb6e3109e4a9c_0.0433475471.npy'''
+  reason: FileNotFoundError
+- idx: 289
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Pencil/fce3804024f560073f0ddc6f164e8e3d_0.0005245463.npy'''
+  reason: FileNotFoundError
+- idx: 290
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/RubiksCube/2b78edd5bc31b19ae0681a1280473149_0.0006539691.npy'''
+  reason: FileNotFoundError
+- idx: 291
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/RubiksCube/4e7bd9db2fcdc6e01a092e6cb6aaf525_0.09083313.npy'''
+  reason: FileNotFoundError
+- idx: 292
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/RubiksCube/d7d3dc14748ec6d347cd142fcccd1cc2_8.63434e-05.npy'''
+  reason: FileNotFoundError
+- idx: 293
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Spoon/26f1379087fc3a863742135a31826a22_0.0116484233.npy'''
+  reason: FileNotFoundError
+- idx: 294
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Spoon/26f1379087fc3a863742135a31826a22_0.0185971665.npy'''
+  reason: FileNotFoundError
+- idx: 295
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Spoon/552f9c566cbbbae87c8489092272d18_0.020350541.npy'''
+  reason: FileNotFoundError
+- idx: 296
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Spoon/552f9c566cbbbae87c8489092272d18_0.0334724149.npy'''
+  reason: FileNotFoundError
+- idx: 297
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Spoon/71b28e4dab2b20b11e652fa812161367_0.0003265045.npy'''
+  reason: FileNotFoundError
+- idx: 298
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Spoon/71b28e4dab2b20b11e652fa812161367_0.0003712582.npy'''
+  reason: FileNotFoundError
+- idx: 299
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Spoon/91b14c74a87d1ed51e652fa812161367_0.0142383265.npy'''
+  reason: FileNotFoundError
+- idx: 300
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Spoon/91b14c74a87d1ed51e652fa812161367_0.0227589756.npy'''
+  reason: FileNotFoundError
+- idx: 301
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Spoon/9729770f5437f768638735e451972522_0.0112082293.npy'''
+  reason: FileNotFoundError
+- idx: 302
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Spoon/9729770f5437f768638735e451972522_0.0186922439.npy'''
+  reason: FileNotFoundError
+- idx: 303
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Spoon/a40b92a4b1206a23634c2548420e5c66_0.0010009146.npy'''
+  reason: FileNotFoundError
+- idx: 304
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Spoon/a40b92a4b1206a23634c2548420e5c66_0.0012980377.npy'''
+  reason: FileNotFoundError
+- idx: 305
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Spoon/c340c651cede72c457ba044c28858b1_0.0041175349.npy'''
+  reason: FileNotFoundError
+- idx: 306
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Spoon/c340c651cede72c457ba044c28858b1_0.0056404307.npy'''
+  reason: FileNotFoundError
+- idx: 307
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Spoon/c63171cdc8eaedd23a63a352b1ae090d_0.0290803248.npy'''
+  reason: FileNotFoundError
+- idx: 308
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Spoon/c63171cdc8eaedd23a63a352b1ae090d_0.032654569.npy'''
+  reason: FileNotFoundError
+- idx: 309
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Spoon/de731d4ac7341e15c58e834f0b160845_0.0180536714.npy'''
+  reason: FileNotFoundError
+- idx: 310
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Spoon/de731d4ac7341e15c58e834f0b160845_0.0187131819.npy'''
+  reason: FileNotFoundError
+- idx: 311
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Spoon/dfd87854f4686dffabeb890a269504bb_0.0002465695.npy'''
+  reason: FileNotFoundError
+- idx: 312
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Spoon/dfd87854f4686dffabeb890a269504bb_0.0003213348.npy'''
+  reason: FileNotFoundError
+- idx: 313
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Spoon/fa8c1f01f3c09bc7763cd81c1b401a16_0.0003374847.npy'''
+  reason: FileNotFoundError
+- idx: 314
+  message: '[Errno 2] No such file or directory: ''data-dir/mesh_sampled_pc/Spoon/fa8c1f01f3c09bc7763cd81c1b401a16_0.0003961821.npy'''
+  reason: FileNotFoundError
+valid_rate: N/A

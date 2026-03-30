@@ -1,0 +1,74 @@
+data:
+  dataset:
+    data_dir: data-dir
+    num_grasps: 200
+    num_pts: 1024
+    num_pts_dist: 1024
+    data_scale: 8
+  split_fp: data-splits/splitted.yml
+
+train:
+  dataset:
+    aug_rotation: true
+  loader:
+    batch_size: 2
+    num_workers: 9
+    shuffle: true
+  render_idxs: [0, 40, 80]
+
+val:
+  do: true
+  dataset:
+    aug_rotation: false
+  loader:
+    batch_size: 2
+    num_workers: 9
+    shuffle: false
+  render_idxs: [0, 10]
+
+model:
+  ckpt_dir: runs-dir
+  network:
+    arch: "VnnEbmSe3"
+    vision_encoder:
+      latent_size: 132
+    feat_net:
+      # parameters for the feature encoder (TimeLatentFeatureEncoder)
+      dims: [512, 512, 512, 512, 512, 512, 512, 512]
+      in_dim: 3
+      enc_dim: 132
+      out_dim: 7
+      latent_size: 132
+      latent_in: [4]
+      norm_layers: [0, 1, 2, 3, 4, 5, 6, 7]
+      use_tanh: false
+      weight_norm: true
+      xyz_in_all: false
+      dropout: [0, 1, 2, 3, 4, 5, 6, 7]
+      dropout_prob: 0.2
+      latent_dropout: false
+    energy_net:
+      # parameters for the decoder (Energy MLP)
+      hidden_dim: 512
+    points:
+      # parameters for the uniformly sampled point cloud
+      n_points: 30
+      loc: [0.0, 0.0, 0.5]
+      scale: [0.7, 0.5, 0.7]
+  sampler:
+    T: 70
+    k_steps: 2
+    T_fit: 50
+
+optimizer:
+  epochs: 9000
+  epoch_save_period: 100
+  render_save_period: 200
+  ams_grad: false
+  lr_per_group:
+    vision_encoder: 0.0001
+    feat_net: 0.0001
+    energy_net: 0.0001
+  loss:
+    denoise_loss_weight: 1.0
+    sdf_loss_weight: 1.0

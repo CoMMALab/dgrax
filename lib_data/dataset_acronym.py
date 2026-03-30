@@ -1,0 +1,264 @@
+"""Dataset modules for grasp diffusion in JAX."""
+from pathlib import Path
+from typing import Dict, Any, Optional
+import numpy as np
+import jax.numpy as jnp
+from scipy.stats import special_ortho_group
+import pickle
+import h5py
+import os
+import json
+import trimesh
+try:
+    import open3d as o3d
+except ImportError:
+    o3d = None
+import glob
+
+
+class AcronymGrasps:
+    """Handles grasp data loading from HDF5/JSON files."""
+
+    def __init__(self, filename, data_dir=None):
+        self.data_dir = data_dir
+
+        scale = None
+        if filename.endswith(".json"):
+            data = json.load(open(filename, "r"))
+            self.mesh_fname = data["object"].decode("utf-8")
+            self.mesh_type = self.mesh_fname.split("/")[1]
+            self.mesh_id = self.mesh_fname.split("/")[-1].split(".")[0]
+            self.mesh_scale = data["object_scale"] if scale is None else scale
+        elif filename.endswith(".h5"):
+            data = h5py.File(filename, "r")
+            self.mesh_fname = data["object/file"][()].decode("utf-8")
+            self.mesh_type = self.mesh_fname.split("/")[1]
+            self.mesh_id = self.mesh_fname.split("/")[-1].split(".")[0]
+            self.mesh_scale = data["object/scale"][()] if scale is None else scale
+        else:
+            raise RuntimeError("Unknown file ending:", filename)
+
+        self.grasps, self.success = self.load_grasps(filename)
+        good_idxs = np.argwhere(self.success == 1)[:, 0]
+        bad_idxs = np.argwhere(self.success == 0)[:, 0]
+        self.good_grasps = self.grasps[good_idxs, ...]
+        self.bad_grasps = self.grasps[bad_idxs, ...]
+
+    def load_grasps(self, filename):
+        if filename.endswith(".json"):
+            data = json.load(open(filename, "r"))
+            T = np.array(data["transforms"])
+            success = np.array(data["quality_flex_object_in_gripper"])
+        elif filename.endswith(".h5"):
+            data = h5py.File(filename, "r")
+            T = np.array(data["grasps/transforms"])
+            success = np.array(data["grasps/qualities/flex/object_in_gripper"])
+        else:
+            raise RuntimeError("Unknown file ending:", filename)
+        return T, success
+
+    def load_mesh(self):
+        mesh_path_file = os.path.join(self.data_dir, self.mesh_fname)
+        mesh = trimesh.load(mesh_path_file, file_type="obj", force="mesh")
+        mesh.apply_scale(self.mesh_scale)
+        if type(mesh) == trimesh.scene.scene.Scene:
+            mesh = trimesh.util.concatenate(mesh.dump())
+        return mesh
+
+    def load_mesh_o3d(self):
+        mesh_path_file = os.path.join(self.data_dir, self.mesh_fname)
+        if o3d is None:
+            raise ImportError("open3d is not installed")
+        mesh = o3d.io.read_triangle_mesh(mesh_path_file)
+        mesh.scale(self.mesh_scale, center=[0, 0, 0])
+        return mesh
+
+    def sampled_pc_filename_from_mesh_fname(self):
+        mesh_filepath = Path(os.path.join(self.data_dir, self.mesh_fname))
+        obj_instance = mesh_filepath.stem
+        obj_class = mesh_filepath.parent.stem
+        mesh_sampled_pc_dir = Path(self.data_dir) / "mesh_sampled_pc"
+        pc_filepath = (
+            mesh_sampled_pc_dir / obj_class / f"{obj_instance}_{self.mesh_scale}.npy"
+        )
+        return pc_filepath
+
+    def write_mesh_sampled_pc(self, n_points=5000):
+        mesh = self.load_mesh()
+        pc = mesh.sample(n_points)
+        npy_filepath = self.sampled_pc_filename_from_mesh_fname()
+        if not npy_filepath.parent.exists():
+            if not npy_filepath.parent.parent.exists():
+                npy_filepath.parent.parent.mkdir(parents=False, exist_ok=True)
+            npy_filepath.parent.mkdir(parents=False, exist_ok=True)
+        np.save(npy_filepath, pc)
+
+    def sdf_filename_from_mesh_fname(self):
+        mesh_fname = self.mesh_fname
+        mesh_type = mesh_fname.split("/")[1]
+        mesh_name = mesh_fname.split("/")[-1]
+        filename = mesh_name.split(".obj")[0]
+        sdf_filepath = Path(self.data_dir) / "sdf" / mesh_type / (filename + ".json")
+        return sdf_filepath
+
+    def write_sdf_npy_from_json_file(self):
+        mesh_scale = self.mesh_scale
+        sdf_filepath = self.sdf_filename_from_mesh_fname()
+        with open(sdf_filepath, "rb") as f:
+            sdf_dict = pickle.load(f)
+
+        loc = sdf_dict["loc"]
+        scale = sdf_dict["scale"]
+        xyz = (sdf_dict["xyz"] + loc) * scale * mesh_scale
+        sdf = sdf_dict["sdf"] * scale * mesh_scale
+
+        xyz_sdf = np.hstack([xyz, sdf.reshape(-1, 1)]).astype(np.float32)
+        npy_filepath = sdf_filepath.parent / f"{sdf_filepath.stem}_{mesh_scale}.npy"
+        np.save(npy_filepath, xyz_sdf)
+
+
+def get_grasp_files(data_dir, class_types, filter_good_grasps=True):
+    grasps_dir = os.path.join(data_dir, "grasps")
+    grasp_files = []
+    for class_type_i in class_types:
+        cls_grasps_files = sorted(glob.glob(grasps_dir + "/" + class_type_i + "/*.h5"))
+        for grasp_file in cls_grasps_files:
+            g_obj = AcronymGrasps(grasp_file, data_dir=data_dir)
+            if filter_good_grasps and g_obj.good_grasps.shape[0] > 0:
+                grasp_files.append(grasp_file)
+            elif not filter_good_grasps:
+                grasp_files.append(grasp_file)
+    return grasp_files
+
+
+class AcronymPcSdfDataset:
+    """PointCloud + SDF + Grasps Dataset for JAX."""
+
+    def __init__(
+        self,
+        data_dir: str,
+        data_split: Dict,
+        num_grasps: int = 200,
+        num_pts: int = 1000,
+        num_pts_dist: Optional[int] = None,
+        data_scale: float = 8.0,
+        aug_rotation: bool = True,
+        one_obj: bool = False,
+    ):
+        self.data_dir = data_dir
+        self.num_grasps = num_grasps
+        self.num_pts = num_pts
+        self.num_pts_dist = num_pts_dist
+        self.aug_rotation = aug_rotation
+        self.one_obj = one_obj
+        self.data_scale = data_scale
+        self.use_sdf = num_pts_dist is not None and num_pts_dist > 0
+
+        self.grasp_files = []
+        for objcat, objcat_data in data_split.items():
+            for objid, fnames in objcat_data.items():
+                for fname in fnames:
+                    grasp_fp = f"{data_dir}/grasps/{objcat}/{fname}"
+                    self.grasp_files.append(grasp_fp)
+
+    def __len__(self):
+        return len(self.grasp_files)
+
+    def get_graspobj_for_object(self, obj_idx):
+        grasps_obj = AcronymGrasps(
+            self.grasp_files[obj_idx], data_dir=self.data_dir
+        )
+        return grasps_obj
+
+    def _get_grasps(self, grasp_obj):
+        rix = np.random.randint(
+            low=0, high=grasp_obj.good_grasps.shape[0], size=self.num_grasps
+        )
+        H_grasps = grasp_obj.good_grasps[rix, ...]
+        return H_grasps
+
+    def _get_sdf(self, grasp_obj):
+        mesh_scale = grasp_obj.mesh_scale
+        sdf_file = grasp_obj.sdf_filename_from_mesh_fname()
+        with open(sdf_file, "rb") as handle:
+            sdf_dict = pickle.load(handle)
+
+        loc = sdf_dict["loc"]
+        scale = sdf_dict["scale"]
+        xyz = (sdf_dict["xyz"] + loc) * scale * mesh_scale
+        rix = np.random.permutation(xyz.shape[0])
+        xyz = xyz[rix[: self.num_pts_dist], :]
+        sdf = sdf_dict["sdf"][rix[: self.num_pts_dist]] * scale * mesh_scale
+        return xyz, sdf
+
+    def _get_sdf_from_npy(self, grasp_obj):
+        sdf_filepath = grasp_obj.sdf_filename_from_mesh_fname()
+        mesh_scale = grasp_obj.mesh_scale
+        npy_filepath = sdf_filepath.parent / f"{sdf_filepath.stem}_{mesh_scale}.npy"
+        xyz_sdf = np.load(npy_filepath, mmap_mode="r")
+        rix = np.random.permutation(xyz_sdf.shape[0])
+        xyz = xyz_sdf[rix[: self.num_pts_dist], :3]
+        sdf = xyz_sdf[rix[: self.num_pts_dist], -1]
+        return xyz, sdf
+
+    def _get_mesh_pcl(self, grasp_obj):
+        mesh = grasp_obj.load_mesh()
+        return mesh.sample(self.num_pts)
+
+    def _get_mesh_pcl_from_npy(self, grasp_obj):
+        pc_filepath = grasp_obj.sampled_pc_filename_from_mesh_fname()
+        pc = np.load(pc_filepath, mmap_mode="r")
+        rix = np.random.permutation(pc.shape[0])[: self.num_pts]
+        pc = pc[rix]
+        assert pc.shape == (self.num_pts, 3)
+        return pc
+
+    def __getitem__(self, index):
+        if self.one_obj:
+            index = 0
+
+        grasps_obj = self.get_graspobj_for_object(index)
+        H_grasps = self._get_grasps(grasps_obj)
+        pc_surf = self._get_mesh_pcl_from_npy(grasps_obj)
+
+        if self.use_sdf:
+            xyz, sdf = self._get_sdf_from_npy(grasps_obj)
+
+        pc_surf = pc_surf * self.data_scale
+        H_grasps[..., :3, -1] = H_grasps[..., :3, -1] * self.data_scale
+        if self.use_sdf:
+            xyz = xyz * self.data_scale
+            sdf = sdf * self.data_scale
+
+        pc_surf_mean = np.mean(pc_surf, axis=0)
+        pc_surf = pc_surf - pc_surf_mean
+        H_grasps[..., :3, -1] = H_grasps[..., :3, -1] - pc_surf_mean
+        if self.use_sdf:
+            xyz = xyz - pc_surf_mean
+
+        if self.aug_rotation:
+            rand_R = special_ortho_group.rvs(3)
+            rand_H = np.eye(4)
+            rand_H[:3, :3] = rand_R
+            pc_surf = np.einsum("mn,bn->bm", rand_R, pc_surf)
+            H_grasps = np.einsum("mn,bnk->bmk", rand_H, H_grasps)
+            if self.use_sdf:
+                xyz = np.einsum("mn,bn->bm", rand_R, xyz)
+
+        data_sample = {
+            "index": jnp.array([index], dtype=jnp.int32),
+            "H_grasps": jnp.array(H_grasps, dtype=jnp.float32),
+            "pc_surf": jnp.array(pc_surf, dtype=jnp.float32),
+            "pc_surf_mean": jnp.array(pc_surf_mean, dtype=jnp.float32),
+            "data_scale": self.data_scale,
+        }
+        if self.use_sdf:
+            _data_sample = {
+                "sdf_xyz": jnp.array(xyz, dtype=jnp.float32),
+                "sdf_dist": jnp.array(sdf, dtype=jnp.float32),
+            }
+            data_sample.update(_data_sample)
+        if self.aug_rotation:
+            data_sample["rand_R"] = jnp.array(rand_R, dtype=jnp.float32)
+
+        return data_sample
