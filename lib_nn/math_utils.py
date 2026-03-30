@@ -44,14 +44,28 @@ class SO3_R3:
         return self
 
     def log_map(self):
-        """Log map: SE(3) -> se(3) (6D twist)."""
-        SE3_obj = jaxlie.SE3.from_matrix(self.matrix)
-        return SE3_obj.log()
+        """Log map: SE(3) -> [translation(3), rotation_axis_angle(3)].
+
+        Uses the same product-space convention as the PyTorch/Theseus version:
+        simply concatenates the raw translation and the SO3 log map.
+        This differs from the proper SE3 Lie-algebra log (which applies an
+        inverse left-Jacobian to the translation), and must match the
+        convention the model was trained with.
+        """
+        t = self.matrix[..., :3, 3]
+        w = jaxlie.SO3.from_matrix(self.matrix[..., :3, :3]).log()
+        return jnp.concatenate([t, w], axis=-1)
 
     def exp_map(self, x):
-        """Exp map: se(3) (6D twist) -> SE(3)."""
-        _SE3_obj = jaxlie.SE3.exp(x)
-        self.matrix = _SE3_obj.as_matrix()
+        """Exp map: [translation(3), rotation_axis_angle(3)] -> SE(3).
+
+        Uses the same product-space convention as the PyTorch/Theseus version:
+        translation is taken directly and rotation is the SO3 exponential.
+        """
+        t = x[..., :3]
+        w = x[..., 3:]
+        R = jaxlie.SO3.exp(w)
+        self.matrix = jaxlie.SE3.from_rotation_and_translation(R, t).as_matrix()
         return self
 
     def to_matrix(self):
@@ -67,11 +81,12 @@ class SO3_R3:
         rotations = []
         translations = []
         for k in keys:
-            angle = jax.random.uniform(k, (), minval=0, maxval=2 * jnp.pi)
-            axis = jax.random.normal(k, (3,))
-            axis = axis / jnp.linalg.norm(axis) + 1e-8
+            k1, k2, k3 = jax.random.split(k, 3)
+            angle = jax.random.uniform(k1, (), minval=0, maxval=2 * jnp.pi)
+            axis = jax.random.normal(k2, (3,))
+            axis = axis / (jnp.linalg.norm(axis) + 1e-8)
             rotation = jaxlie.SO3.exp(angle * axis)
-            translation = jax.random.normal(k, (3,))
+            translation = jax.random.normal(k3, (3,))
             rotations.append(rotation)
             translations.append(translation)
         

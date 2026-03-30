@@ -31,7 +31,7 @@ DATA_DIR = os.path.join(os.path.dirname(__file__), "data-dir")
 MESH_DIR = os.path.join(DATA_DIR, "meshes")
 PC_DIR = os.path.join(DATA_DIR, "mesh_sampled_pc")
 
-DATA_SCALE = 10.0
+DATA_SCALE = 8.0
 OBJECT_POSITION = np.array([0.5, 0.0, 0.05])
 
 
@@ -160,23 +160,35 @@ def main():
     parser.add_argument("--use-presampled", action="store_true", default=True)
     parser.add_argument("--sample-from-mesh", dest="use_presampled",
                         action="store_false")
+    parser.add_argument("--pointcloud", default=None,
+                        help="Path to a .ply file to override the pointcloud input.")
+    parser.add_argument("--pc-scale", type=float, default=1.0,
+                        help="Scale factor applied to an override pointcloud (default: 1.0).")
     args = parser.parse_args()
 
-    print(f"Object: {args.object}")
-
-    SCALING = 0.001
-
     # ------------------------------------------------------------------
-    # Load mesh (mm → m, centred)
+    # Load mesh (mm → m, centred) — skipped when overriding pointcloud
     # ------------------------------------------------------------------
-    mesh = load_mesh(args.object)
-    mesh.vertices *= SCALING
-    mesh.vertices -= mesh.vertices.mean(axis=0)
+    mesh = None
+    if args.pointcloud is None:
+        print(f"Object: {args.object}")
+        mesh = load_mesh(args.object)
+        mesh.vertices *= 0.001
+        mesh.vertices -= mesh.vertices.mean(axis=0)
 
     # ------------------------------------------------------------------
     # Load / sample point cloud (already in metres, centre it)
     # ------------------------------------------------------------------
-    if args.use_presampled and os.path.isdir(os.path.join(PC_DIR, args.object)):
+    if args.pointcloud is not None:
+        pc_mesh = trimesh.load(args.pointcloud)
+        if hasattr(pc_mesh, "vertices"):
+            full_pc = np.array(pc_mesh.vertices, dtype=np.float32)
+        else:
+            full_pc = np.array(pc_mesh.vertices, dtype=np.float32)
+        full_pc *= args.pc_scale
+        full_pc -= full_pc.mean(axis=0)
+        print(f"Loaded pointcloud from {args.pointcloud} ({len(full_pc)} points, scale={args.pc_scale})")
+    elif args.use_presampled and os.path.isdir(os.path.join(PC_DIR, args.object)):
         full_pc = load_pointcloud(args.object)
         full_pc -= full_pc.mean(axis=0)
     else:
@@ -186,18 +198,10 @@ def main():
     n_show = min(args.n_points, len(full_pc))
     pc_display = full_pc[np.random.choice(len(full_pc), n_show, replace=False)]
 
-    pc_min = full_pc.min(axis=0)
-    pc_max = full_pc.max(axis=0)
-    pc_std = full_pc.std(axis=0)
-    print(f"\nPoint cloud ({len(full_pc)} pts, metres, centred):")
-    print(f"  min : [{pc_min[0]:+.4f}  {pc_min[1]:+.4f}  {pc_min[2]:+.4f}]")
-    print(f"  max : [{pc_max[0]:+.4f}  {pc_max[1]:+.4f}  {pc_max[2]:+.4f}]")
-    print(f"  std : [{pc_std[0]:+.4f}  {pc_std[1]:+.4f}  {pc_std[2]:+.4f}]")
-
     # ------------------------------------------------------------------
     # Build model and sample grasps
     # ------------------------------------------------------------------
-    print("\nLoading model...")
+    print("Loading model...")
     cfg = yaml.safe_load(open(CONFIG_PATH))
     samp_cfg = cfg["model"]["sampler"]
     model = build_model(cfg, samp_cfg)
@@ -208,18 +212,26 @@ def main():
     H_grasps = model.sample_grasps({"pc_surf": pc_model}, num_samples=args.n_grasps)
     H_grasps = np.array(H_grasps)  # (N, 4, 4)
 
+    # Evaluate energy at final samples (model units, near t=0)
+    import jax.numpy as jnp
+    model.precompute_pc_feats(jnp.array(pc_model[None]))  # add batch dim
+    k_eval = jnp.full((len(H_grasps),), 1e-3)
+    energies = np.array(model(jnp.array(H_grasps), k_eval)).flatten()
+    model.unset_precompute()
+
     # Convert grasp translations from model units back to metres
     H_grasps[:, :3, 3] /= DATA_SCALE
 
     t = H_grasps[:, :3, 3]
-    print(f"\nGrasp translations (metres):")
-    print(f"  {'idx':>3}  {'x':>8}  {'y':>8}  {'z':>8}  {'‖t‖':>8}")
-    for i, ti in enumerate(t):
-        print(f"  {i:>3}  {ti[0]:>+8.4f}  {ti[1]:>+8.4f}  {ti[2]:>+8.4f}  {np.linalg.norm(ti):>8.4f}")
-    print(f"  {'min':>3}  {t.min(0)[0]:>+8.4f}  {t.min(0)[1]:>+8.4f}  {t.min(0)[2]:>+8.4f}")
-    print(f"  {'max':>3}  {t.max(0)[0]:>+8.4f}  {t.max(0)[1]:>+8.4f}  {t.max(0)[2]:>+8.4f}")
-    print(f"  {'mean':>3}  {t.mean(0)[0]:>+8.4f}  {t.mean(0)[1]:>+8.4f}  {t.mean(0)[2]:>+8.4f}")
-    print(f"  {'std':>3}  {t.std(0)[0]:>8.4f}  {t.std(0)[1]:>8.4f}  {t.std(0)[2]:>8.4f}")
+    print(f"\nGrasp translations (metres) and energy (idx, x, y, z, norm, energy):")
+    for i, (ti, e) in enumerate(zip(t, energies)):
+        print(f"  {i:3d}  {ti[0]:+8.4f}  {ti[1]:+8.4f}  {ti[2]:+8.4f}  {np.linalg.norm(ti):8.4f}  {e:+9.4f}")
+    print(f"       {'min':8}  {t.min(0)[0]:+8.4f}  {t.min(0)[1]:+8.4f}  {t.min(0)[2]:+8.4f}")
+    print(f"       {'max':8}  {t.max(0)[0]:+8.4f}  {t.max(0)[1]:+8.4f}  {t.max(0)[2]:+8.4f}")
+    print(f"       {'mean':8}  {t.mean(0)[0]:+8.4f}  {t.mean(0)[1]:+8.4f}  {t.mean(0)[2]:+8.4f}")
+    print(f"       {'std':8}  {t.std(0)[0]:8.4f}  {t.std(0)[1]:8.4f}  {t.std(0)[2]:8.4f}")
+    print(f"\nEnergy: min={energies.min():+.4f}  max={energies.max():+.4f}  "
+          f"mean={energies.mean():+.4f}  std={energies.std():.4f}")
     print(f"Sampled {len(H_grasps)} grasps.")
 
     # ------------------------------------------------------------------
@@ -228,8 +240,9 @@ def main():
     server = viser.ViserServer()
     server.scene.add_grid("/ground", width=2, height=2)
 
-    # Object mesh
-    server.scene.add_mesh_trimesh("/object/mesh", mesh, position=tuple(OBJECT_POSITION))
+    # Object mesh (only when loaded from a named object)
+    if mesh is not None:
+        server.scene.add_mesh_trimesh("/object/mesh", mesh, position=tuple(OBJECT_POSITION))
 
     # Point cloud
     pc_world = pc_display + OBJECT_POSITION
@@ -253,9 +266,10 @@ def main():
         )
         server.scene.add_mesh_trimesh(f"/grasps/grasp_{i:03d}", g)
 
+    source_label = args.pointcloud if args.pointcloud else args.object
     print(
         f"\nViser running at http://localhost:8080\n"
-        f"  Object  : {args.object}  ({n_show} pts shown)\n"
+        f"  Source  : {source_label}  ({n_show} pts shown)\n"
         f"  Grasps  : {len(H_grasps)}\n"
         "Press Ctrl-C to exit."
     )

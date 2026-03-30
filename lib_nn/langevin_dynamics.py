@@ -34,7 +34,7 @@ class AnnLangDynSE3:
     def _marginal_prob_std(t: float, sigma: float = 0.5) -> float:
         return np.sqrt((sigma ** (2 * t) - 1.0) / (2.0 * np.log(sigma)))
 
-    def _step(self, H0: jax.Array, t: int, noise_off: bool = False) -> jax.Array:
+    def _step(self, H0: jax.Array, t: int, noise_off: bool = False, key=None) -> jax.Array:
         phase = ((self.T - t) / self.T) + self.eps
         sigma_T = self._marginal_prob_std(self.eps)
 
@@ -57,8 +57,8 @@ class AnnLangDynSE3:
             if noise_off:
                 noise = jnp.zeros_like(phi0_in)
             else:
-                key = jax.random.PRNGKey(0)
-                noise = jax.random.normal(key, phi0_in.shape) * self.noise_std
+                key, subkey = jax.random.split(key)
+                noise = jax.random.normal(subkey, phi0_in.shape) * self.noise_std
 
             delta = c_lr / 2 * d_phi + np.sqrt(c_lr) * noise
 
@@ -71,23 +71,27 @@ class AnnLangDynSE3:
 
         return H1
 
-    def sample(self, batch_size: int, get_traj: bool = False) -> jax.Array:
-        key = jax.random.PRNGKey(0)
-        H0 = math_utils.SO3_R3().sample(batch_size, key=key)
+    def sample(self, batch_size: int, get_traj: bool = False, key=None) -> jax.Array:
+        if key is None:
+            key = jax.random.PRNGKey(0)
+
+        key, init_key = jax.random.split(key)
+        H0 = math_utils.SO3_R3().sample(batch_size, key=init_key)
 
         Ht = H0
         if get_traj:
             trj_H = Ht[None, ...]
 
         for t in range(self.T):
-            Ht = self._step(Ht, t, noise_off=self.deterministic)
+            key, step_key = jax.random.split(key)
+            Ht = self._step(Ht, t, noise_off=self.deterministic, key=step_key)
             if get_traj:
                 trj_H = jnp.concatenate([trj_H, Ht[None, :]], axis=0)
 
         if get_traj:
             trj_H = Ht[None, ...]
         for _ in range(self.T_fit):
-            Ht = self._step(Ht, self.T, noise_off=True)
+            Ht = self._step(Ht, self.T, noise_off=True, key=None)
             if get_traj:
                 trj_H = jnp.concatenate([trj_H, Ht[None, :]], axis=0)
 
