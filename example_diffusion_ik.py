@@ -216,11 +216,12 @@ def main():
     )
     parser.add_argument("--object", default="Mug",
                         help="Object name to load (must exist in data-dir/meshes/).")
-    parser.add_argument("--n-grasps", type=int, default=8,
-                        help="Diffusion grasp samples shown (and used as IK seeds).")
-    parser.add_argument("--diff-seed-samples", type=int, default=4,
-                        help="Number of diffusion grasps to IK pre-solve for extra seeds (0 disables).")
-    parser.add_argument("--num-seeds", type=int, default=8,
+    parser.add_argument("--n-grasps", type=int, default=20,
+                        help="Diffusion grasp samples shown in the visualizer.")
+    parser.add_argument("--diff-seed-samples", type=int, default=40,
+                        help="Diffusion grasps sampled and IK pre-solved for extra seeds (0 disables)."
+                             " Independent of --n-grasps.")
+    parser.add_argument("--num-seeds", type=int, default=20,
                         help="Total IK seeds per solve.")
     parser.add_argument("--max-iter", type=int, default=12,
                         help="LM iterations per seed (compiled into lax.scan).")
@@ -228,12 +229,10 @@ def main():
                         help="Line-search candidates per LM step (1-5; fewer is faster).")
     parser.add_argument("--diff-weight", type=float, default=1e8,
                         help="Weight on diffusion energy in IK objective.")
-    parser.add_argument("--coll-weight", type=float, default=0,
+    parser.add_argument("--coll-weight", type=float, default=3,
                         help="Weight on collision penalty.")
     parser.add_argument("--pos-weight", type=float, default=1)
     parser.add_argument("--ori-weight", type=float, default=0)
-    parser.add_argument("--no-diff-seeds", action="store_true",
-                        help="Skip IK pre-solve for diffusion seeds (faster startup).")
     parser.add_argument("--host", default="0.0.0.0")
     parser.add_argument("--port", type=int, default=8080)
     args = parser.parse_args()
@@ -262,11 +261,18 @@ def main():
     # Object & point cloud
     # ------------------------------------------------------------------
     print(f"Loading object: {args.object}")
-    mesh   = _load_mesh(args.object)
-    full_pc = _load_pointcloud(args.object)
+    mesh = _load_mesh(args.object)  # meters, centred
+
+    # Sample point cloud from mesh so it always matches the loaded geometry
+    sampled_pts, _ = trimesh.sample.sample_surface(mesh, 2048)
+    full_pc = sampled_pts.astype(np.float32)  # (2048, 3) in metres
 
     # Model expects 1024 points scaled by DATA_SCALE
     pc_model = full_pc[:1024] * DATA_SCALE   # (1024, 3) in model units
+
+    # Scale mesh for display (must match pc_world scaling below)
+    _DISPLAY_SCALE = 2.0
+    mesh.vertices *= _DISPLAY_SCALE
 
     # Object world pose: identity rotation, translate to OBJECT_WORLD_POS
     obj_pose = jaxlie.SE3.from_rotation_and_translation(
@@ -305,8 +311,8 @@ def main():
     static_obs = []
 
     extra_seeds = None
-    n_pre_solve = max(0, min(args.diff_seed_samples, args.n_grasps))
-    if not args.no_diff_seeds and n_pre_solve > 0:
+    n_pre_solve = max(0, args.diff_seed_samples)
+    if n_pre_solve > 0:
         print(
             "Pre-solving IK for diffusion seeds "
             f"({n_pre_solve} grasp(es), first call compiles fused JAX LM solver)..."
@@ -330,9 +336,7 @@ def main():
             collision_weight = args.coll_weight,
         )
         print(f"  Generated {extra_seeds.shape[0]} diffusion IK seeds.")
-    elif args.no_diff_seeds:
-        print("Skipping diffusion IK seed pre-solve (--no-diff-seeds set).")
-    elif args.n_grasps > 0:
+    else:
         print("Skipping diffusion IK seed pre-solve (requested 0 --diff-seed-samples).")
 
     # ------------------------------------------------------------------
@@ -381,21 +385,32 @@ def main():
     server   = viser.ViserServer(host=args.host, port=args.port)
     urdf_vis = ViserUrdf(server, urdf, root_node_name="/robot")
 
-    # Grid / floor
-    server.scene.add_grid("/scene/floor", width=2.0, height=2.0, cell_size=0.1)
+    # Solid grey floor plane
+    floor_mesh = trimesh.creation.box(extents=(2.0, 2.0, 0.002))
+    floor_mesh.visual.vertex_colors = np.tile(
+        np.array([110, 110, 110, 255], dtype=np.uint8), (len(floor_mesh.vertices), 1)
+    )
+    server.scene.add_mesh_trimesh("/scene/floor", floor_mesh, position=(0.0, 0.0, -0.001))
+    # Grid overlay for spatial reference
+    # server.scene.add_grid(
+    #     "/scene/grid",
+    #     width=2.0, height=2.0, cell_size=0.1,
+    #     cell_color=(150, 150, 150), section_color=(90, 90, 90),
+    # )
 
     # Object mesh
     obj_pos_tuple = tuple(float(v) for v in OBJECT_WORLD_POS)
     server.scene.add_mesh_trimesh("/scene/object/mesh", mesh, position=obj_pos_tuple)
 
     # Point cloud
-    pc_world  = full_pc[:1024] + OBJECT_WORLD_POS
+    pc_world  = full_pc[:1024] * _DISPLAY_SCALE + OBJECT_WORLD_POS
     pc_colors = np.tile(np.array([[0, 160, 255]], dtype=np.uint8), (len(pc_world), 1))
     server.scene.add_point_cloud("/scene/object/pc", points=pc_world,
                                  colors=pc_colors, point_size=0.003)
 
     # Diffusion grasp samples
     gripper_tmpl = _make_gripper_trimesh(scale=1.0)
+    grasp_handles = []
     for i, (H, e) in enumerate(zip(H_grasps_metres, energies)):
         g = gripper_tmpl.copy()
         g.apply_transform(H)
@@ -406,7 +421,7 @@ def main():
         color  = np.array([int(255*e_norm), int(255*(1-e_norm)), 0], dtype=np.uint8)
         g.visual = trimesh.visual.ColorVisuals(mesh=g)
         g.visual.vertex_colors = np.tile(np.array([*color, 180], dtype=np.uint8), (len(g.vertices), 1))
-        server.scene.add_mesh_trimesh(f"/scene/grasps/grasp_{i:03d}", g)
+        grasp_handles.append(server.scene.add_mesh_trimesh(f"/scene/grasps/grasp_{i:03d}", g))
 
     # Interactive target transform handle
     target_handle = server.scene.add_transform_controls(
@@ -424,18 +439,118 @@ def main():
         wxyz    = (1.0, 0.0, 0.0, 0.0),
     )
 
-    # Obstacle sphere mesh (visual)
+    # Obstacle sphere mesh (visual) — kept outside the handle path so it stays
+    # visible even when the transform handle is hidden.
     obs_sphere_mesh = trimesh.creation.icosphere(radius=OBSTACLE_RADIUS, subdivisions=2)
     obs_sphere_mesh.visual.vertex_colors = np.tile(
         np.array([255, 80, 0, 160], dtype=np.uint8), (len(obs_sphere_mesh.vertices), 1)
     )
     obstacle_mesh_node = server.scene.add_mesh_trimesh(
-        "/obstacle_sphere/mesh", obs_sphere_mesh
+        "/scene/obstacle_sphere", obs_sphere_mesh,
+        position=OBSTACLE_INIT_POS,
+    )
+
+    # Green cube with draggable transform handle (mesh kept outside handle path
+    # so it stays visible when the handle is hidden)
+    CUBE_INIT_POS = (0.30, -0.35, 0.04)
+    cube_handle = server.scene.add_transform_controls(
+        "/cube_handle",
+        scale=0.12,
+        position=CUBE_INIT_POS,
+        wxyz=(1.0, 0.0, 0.0, 0.0),
+    )
+    cube_mesh = trimesh.creation.box(extents=(0.08, 0.08, 0.08))
+    cube_mesh.visual.vertex_colors = np.tile(
+        np.array([30, 200, 60, 255], dtype=np.uint8), (len(cube_mesh.vertices), 1)
+    )
+    cube_mesh_node = server.scene.add_mesh_trimesh(
+        "/scene/cube", cube_mesh,
+        position=CUBE_INIT_POS,
+    )
+
+    # ------------------------------------------------------------------
+    # Fancy lighting (initially hidden; toggled via GUI checkbox)
+    # ------------------------------------------------------------------
+    light_key = server.scene.add_light_point(
+        "/lights/key",
+        color=(255, 245, 220),
+        intensity=40.0,
+        position=(1.5, 1.0, 2.5),
+        cast_shadow=True,
+        visible=False,
+    )
+    light_fill = server.scene.add_light_point(
+        "/lights/fill",
+        color=(200, 220, 255),
+        intensity=20.0,
+        position=(-1.5, 0.5, 1.5),
+        visible=False,
+    )
+    light_back = server.scene.add_light_point(
+        "/lights/back",
+        color=(255, 210, 180),
+        intensity=15.0,
+        position=(0.0, -1.5, 2.0),
+        visible=False,
     )
 
     # ------------------------------------------------------------------
     # GUI diagnostics panel
     # ------------------------------------------------------------------
+    with server.gui.add_folder("Visualization"):
+        show_transforms_cb = server.gui.add_checkbox("Show transform handles", initial_value=True)
+        show_grasps_cb     = server.gui.add_checkbox("Show grasps",            initial_value=True)
+
+    @show_transforms_cb.on_update
+    def _toggle_transforms(_):
+        target_handle.visible   = show_transforms_cb.value
+        obstacle_handle.visible = show_transforms_cb.value
+        cube_handle.visible     = show_transforms_cb.value
+
+    @show_grasps_cb.on_update
+    def _toggle_grasps(_):
+        for h in grasp_handles:
+            h.visible = show_grasps_cb.value
+
+    with server.gui.add_folder("Lighting"):
+        fancy_lighting_cb = server.gui.add_checkbox("Enable fancy lighting", initial_value=False)
+
+        with server.gui.add_folder("Key light"):
+            key_color_h     = server.gui.add_rgb("Color",     initial_value=(255, 245, 220))
+            key_intensity_h = server.gui.add_slider("Intensity", min=0.0, max=200.0, step=1.0, initial_value=40.0)
+
+        with server.gui.add_folder("Fill light"):
+            fill_color_h     = server.gui.add_rgb("Color",     initial_value=(200, 220, 255))
+            fill_intensity_h = server.gui.add_slider("Intensity", min=0.0, max=200.0, step=1.0, initial_value=20.0)
+
+        with server.gui.add_folder("Back light"):
+            back_color_h     = server.gui.add_rgb("Color",     initial_value=(255, 210, 180))
+            back_intensity_h = server.gui.add_slider("Intensity", min=0.0, max=200.0, step=1.0, initial_value=15.0)
+
+    @fancy_lighting_cb.on_update
+    def _toggle_lighting(_):
+        light_key.visible  = fancy_lighting_cb.value
+        light_fill.visible = fancy_lighting_cb.value
+        light_back.visible = fancy_lighting_cb.value
+
+    @key_color_h.on_update
+    def _key_color(_):     light_key.color = key_color_h.value
+
+    @key_intensity_h.on_update
+    def _key_intensity(_): light_key.intensity = key_intensity_h.value
+
+    @fill_color_h.on_update
+    def _fill_color(_):     light_fill.color = fill_color_h.value
+
+    @fill_intensity_h.on_update
+    def _fill_intensity(_): light_fill.intensity = fill_intensity_h.value
+
+    @back_color_h.on_update
+    def _back_color(_):     light_back.color = back_color_h.value
+
+    @back_intensity_h.on_update
+    def _back_intensity(_): light_back.intensity = back_intensity_h.value
+
     with server.gui.add_folder("Solver"):
         seeds_label  = server.gui.add_text("Seeds", initial_value=str(args.num_seeds), disabled=True)
         iter_label   = server.gui.add_text("LM iters / seed", initial_value=str(args.max_iter), disabled=True)
@@ -516,6 +631,10 @@ def main():
         task_cost = args.pos_weight * pos_err**2 + args.ori_weight * rot_err**2
         diff_cost = args.diff_weight * energy
         total_cost = task_cost + diff_cost
+
+        # Sync obstacle sphere and cube visuals with their handles
+        obstacle_mesh_node.position = obstacle_handle.position
+        cube_mesh_node.position     = cube_handle.position
 
         # Update robot visualisation
         urdf_vis.update_cfg(np.array(solution))
