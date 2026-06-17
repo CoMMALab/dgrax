@@ -39,6 +39,52 @@ from scripts.jax_inference import load_weights
 CONFIG_PATH = "configs/train.yml"
 JAX_WEIGHTS = "runs-dir/jax_weights/ae_ckpt_best_jax.npz"
 
+# Backend registry: name -> (config yml, weights npz). The baseline uses the VNN
+# encoder; vsigd_* use the ported ConvPointnet+BetaVAE (VAE) encoder.
+BACKENDS = {
+    "baseline": ("configs/train.yml", "runs-dir/jax_weights/ae_ckpt_best_jax.npz"),
+    "vsigd_full": ("configs/vsigd_full.yml", "runs-dir/jax_weights/vsigd_full_jax.npz"),
+    "vsigd_partial": ("configs/vsigd_partial.yml", "runs-dir/jax_weights/vsigd_partial_jax.npz"),
+}
+
+
+def _fab_dom_params(pc_b):
+    """Fabricated mesh-normalization params for a centred, data_scale'd cloud.
+
+    Throughput is shape- not value-dependent, so identity-ish domain params are
+    fine here. Real conditioning (with true per-object params) is exercised by
+    scripts/benchmark_quality.py.
+    """
+    return {
+        "pc_surf_mean": jnp.zeros((1, 3)),
+        "mesh_load_scale": jnp.array([8.0]),
+        "norm_center": jnp.zeros((1, 3)),
+        "norm_scale": jnp.array([1.0]),
+        "data_scale": jnp.array([8.0]),
+    }
+
+
+def build_backend(name, samp_kwargs, pc):
+    """Build a backend model and its conditioning. Returns (model, pc_b, sample_ds)."""
+    from scripts.jax_inference_vsigd import build_vsigd
+
+    cfg_path, weights = BACKENDS[name]
+    pc_b = jnp.asarray(pc[None])
+    if name == "baseline":
+        cfg = yaml.safe_load(open(cfg_path))
+        model = MetaVnnEbmSe3(net_cfg=cfg["model"]["network"], samp_cfg=samp_kwargs, rngs=nnx.Rngs(0))
+        load_weights(model, weights)
+        model.precompute_pc_feats(pc_b)
+        ds = {"pc_surf": jnp.asarray(pc)}
+        return model, pc_b, ds
+
+    model, _ = build_vsigd(cfg_path, weights, samp_cfg=samp_kwargs)
+    dom = _fab_dom_params(pc_b)
+    model.set_dom_params(dom)
+    model.precompute_pc_feats(pc_b, vae_key=None)
+    ds = {"pc_surf": jnp.asarray(pc), **{k: v[0] if v.ndim else v for k, v in dom.items()}}
+    return model, pc_b, ds
+
 
 def _subsample(pc, n_pts):
     if pc.shape[0] >= n_pts:
@@ -161,7 +207,12 @@ def main():
     ap.add_argument("--weights", type=str, default=JAX_WEIGHTS)
     ap.add_argument("--config", type=str, default=CONFIG_PATH)
     ap.add_argument("--sampler-cfg", type=str, default=None, help="yaml with sampler params override")
+    ap.add_argument("--backend", type=str, nargs="+", default=["baseline", "vsigd_full"],
+                    choices=list(BACKENDS) + ["all"],
+                    help="which backend(s) to benchmark (baseline = VNN, vsigd_* = VAE)")
     args = ap.parse_args()
+    if "all" in args.backend:
+        args.backend = list(BACKENDS)
     args.warmup = max(1, args.warmup)
 
     cfg = yaml.safe_load(open(args.config))
@@ -184,34 +235,34 @@ def main():
           f"T_fit={samp_kwargs.get('T_fit')}  -> {n_steps} Langevin steps")
     print(f"  protocol    : warmup={args.warmup} call(s), then measure={args.repeats} call(s)")
 
-    model = MetaVnnEbmSe3(net_cfg=cfg["model"]["network"], samp_cfg=samp_cfg, rngs=nnx.Rngs(0))
-    load_weights(model, args.weights)
-
+    print(f"  backends    : {', '.join(args.backend)}")
     pc, source = resolve_point_cloud(args, cfg)
     print(f"  conditioning: {args.n_pts} surface pts  from {source}")
-    pc_b = jnp.asarray(pc[None])  # [1, N, 3]
 
-    # ---- 1. rollout only (pc features precomputed once) --------------------
-    print("\n[1] Langevin rollout only (object features precomputed)")
-    print(HEADER)
-    model.precompute_pc_feats(pc_b)
-    sampler = AnnLangDynSE3(model=model, **samp_kwargs)
-    for n in args.n_grasps:
-        stats = warmup_then_measure(
-            lambda key, n=n: sampler.sample(batch_size=n, key=key), args.warmup, args.repeats
-        )
-        _print_row(n, stats, n_steps)
-    model.unset_precompute()
+    for name in args.backend:
+        print("\n" + "=" * 88)
+        print(f"BACKEND: {name}")
+        print("=" * 88)
+        model, pc_b, ds = build_backend(name, samp_kwargs, pc)
 
-    # ---- 2. end-to-end sample_grasps (vision encoder + rollout) ------------
-    print("\n[2] End-to-end sample_grasps (vision encoder + rollout, per object)")
-    print(HEADER)
-    ds = {"pc_surf": jnp.asarray(pc)}
-    for n in args.n_grasps:
-        stats = warmup_then_measure(
-            lambda key, n=n: model.sample_grasps(ds, num_samples=n), args.warmup, args.repeats
-        )
-        _print_row(n, stats, n_steps)
+        # ---- 1. rollout only (pc features precomputed once) ----------------
+        print("[1] Langevin rollout only (object features precomputed)")
+        print(HEADER)
+        sampler = AnnLangDynSE3(model=model, **samp_kwargs)
+        for n in args.n_grasps:
+            stats = warmup_then_measure(
+                lambda key, n=n: sampler.sample(batch_size=n, key=key), args.warmup, args.repeats
+            )
+            _print_row(n, stats, n_steps)
+
+        # ---- 2. end-to-end sample_grasps (encoder + rollout) --------------
+        print("\n[2] End-to-end sample_grasps (encoder + rollout, per object)")
+        print(HEADER)
+        for n in args.n_grasps:
+            stats = warmup_then_measure(
+                lambda key, n=n: model.sample_grasps(ds, num_samples=n), args.warmup, args.repeats
+            )
+            _print_row(n, stats, n_steps)
 
     print("\nNotes:")
     print("  - compile_s is the one-time XLA compile (first warmup call); excluded from timings.")

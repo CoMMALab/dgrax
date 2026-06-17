@@ -1,0 +1,47 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "grasp-diffusion-jax"
+version = "0.1.0"
+description = "SE(3) energy-based grasp diffusion model (JAX/Flax) with a pipeline-friendly generate/score API."
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [{ name = "Sai" }]
+dependencies = [
+    "numpy",
+    "pyyaml",
+    "jax",
+    "jaxlib",
+    "flax>=0.10",
+]
+
+[project.optional-dependencies]
+# Visualization / interactive demos (visualize_grasps.py, IK demos).
+demo = ["trimesh", "viser"]
+# Training + evaluation (train.py / test.py).
+train = [
+    "optax",
+    "orbax-checkpoint",
+    "tensorboardX",
+    "h5py",
+    "trimesh",
+    "tqdm",
+]
+# PyTorch -> JAX weight conversion (scripts/extract_pytorch_weights.py).
+convert = ["torch"]
+
+[tool.setuptools]
+# Keep lib_nn / lib_data importable as their existing top-level names so the
+# trainer, demos and scripts continue to work unchanged.
+packages = [
+    "grasp_diffusion",
+    "grasp_diffusion.configs",
+    "lib_nn",
+    "lib_data",
+]
+
+[tool.setuptools.package-data]
+"grasp_diffusion.configs" = ["*.yml"]

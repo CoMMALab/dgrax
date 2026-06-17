@@ -12,6 +12,9 @@ from lib_nn import losses
 from lib_nn import geometry_encoder_maps
 from lib_nn.vnn_pointnet import VNNPointnet2
 from lib_nn.langevin_dynamics import AnnLangDynSE3
+from lib_nn.lib_pointvae.conv_pointnet import ConvPointnet
+from lib_nn.lib_pointvae.autoencoder import BetaVAE
+from lib_nn.nets_feature_net_vsigd import TimeLatentFeatureEncoderFiLM
 
 
 class GaussianFourierProjection(nnx.Module):
@@ -486,12 +489,204 @@ class MetaVnnEbmSe3(nnx.Module):
         return H
 
 
-def get_meta_module(arch: str, *args, **kwargs) -> MetaVnnEbmSe3:
+class MetaVSIGD(nnx.Module):
+    """VSIGD (VAE-based) grasp-diffusion backend.
+
+    Faithful JAX/Flax-NNX port of ``external/vsigd``'s ``MetaVSIGD``. Replaces the
+    baseline's VNN encoder with a pretrained ``ConvPointnet`` tri-plane encoder +
+    ``BetaVAE`` over the plane features, and uses a FiLM-conditioned feat-net.
+    Object conditioning requires per-object domain params (mesh normalization),
+    set via :meth:`set_dom_params` before precompute/sampling.
+    """
+
+    def __init__(
+        self,
+        net_cfg: Dict,
+        opt_cfg: Optional[Dict] = None,
+        samp_cfg: Optional[Dict] = None,
+        rngs: nnx.Rngs = None,
+    ):
+        self.net_cfg = net_cfg
+        self.opt_cfg = opt_cfg
+        self.samp_cfg = samp_cfg
+        self.loss_cfg = opt_cfg["loss"] if opt_cfg is not None else None
+        self.device = "cpu"
+
+        cfg_ptvae = net_cfg["ptvae"]
+        feature_dim = cfg_ptvae["latent_dim"]  # pointnet c_dim (256)
+        modulation_dim = feature_dim * 3
+        hidden_dims = [modulation_dim] * 5
+        self.vae_model = BetaVAE(
+            in_channels=feature_dim * 3,
+            latent_dim=modulation_dim,
+            hidden_dims=hidden_dims,
+            conv_out_size=cfg_ptvae.get("conv_out_size", (2, 2)),
+            rngs=rngs,
+        )
+        self.pointnet = ConvPointnet(
+            c_dim=feature_dim,
+            hidden_dim=cfg_ptvae.get("pn_hidden_dim", feature_dim),
+            plane_resolution=cfg_ptvae.get("plane_resolution", 64),
+            rngs=rngs,
+        )
+
+        # pre-sampled gripper points (numpy seed 123, matches source/baseline)
+        cfg_points = net_cfg["points"]
+        self.n_gripper_pts = cfg_points["n_points"]
+        loc = np.array(cfg_points["loc"], dtype=np.float32)
+        scale = np.array(cfg_points["scale"], dtype=np.float32)
+        rng = np.random.RandomState(123)
+        points = rng.rand(1000, 3).astype(np.float32)
+        points = (points - 0.5) * 2.0
+        points = points[: self.n_gripper_pts, :] * scale + loc
+        self.points_gripper = nnx.Param(jnp.asarray(points))
+
+        self.geometry_encoder = geometry_encoder_maps.map_projected_points
+
+        cfg_feat = net_cfg["feat_net"]
+        self.feat_net = TimeLatentFeatureEncoderFiLM(
+            dims=cfg_feat["dims"],
+            in_dim=cfg_feat.get("in_dim", 3),
+            enc_dim=cfg_feat["enc_dim"],
+            out_dim=cfg_feat.get("out_dim", 7),
+            latent_size=cfg_feat["latent_size_point_features"],
+            latent_in=cfg_feat["latent_in"],
+            dropout_layers=cfg_feat.get("dropout", {}).get("layers", ()),
+            dropout_prob=cfg_feat.get("dropout", {}).get("layers_prob", 0.0),
+            rngs=rngs,
+        )
+
+        cfg_energy = net_cfg["energy_net"]
+        in_dim = cfg_points["n_points"] * cfg_feat["out_dim"]
+        hidden_dim = cfg_energy["hidden_dim"]
+        self.energy_net = nnx.Sequential(
+            nnx.Linear(in_dim, hidden_dim, rngs=rngs),
+            nnx.LayerNorm(hidden_dim, rngs=rngs),
+            nnx.relu,
+            nnx.Linear(hidden_dim, 1, rngs=rngs),
+        )
+
+        # state set at inference time
+        self.recon_plane_feat = nnx.data(None)
+        self.dp_mean = nnx.data(None)
+        self.dp_mls = nnx.data(None)
+        self.dp_center = nnx.data(None)
+        self.dp_scale = nnx.data(None)
+        self.dp_dscale = nnx.data(None)
+
+    # ---------------------------------------------------------- domain params
+    def set_dom_params(self, params: Dict):
+        """Set per-object mesh-normalization params (each leading dim = batch)."""
+        self.dp_mean = nnx.data(jnp.asarray(params["pc_surf_mean"]))
+        self.dp_mls = nnx.data(jnp.asarray(params["mesh_load_scale"]))
+        self.dp_center = nnx.data(jnp.asarray(params["norm_center"]))
+        self.dp_scale = nnx.data(jnp.asarray(params["norm_scale"]))
+        self.dp_dscale = nnx.data(jnp.asarray(params["data_scale"]))
+
+    def unset_dom_params(self):
+        self.dp_mean = nnx.data(None)
+        self.dp_mls = nnx.data(None)
+        self.dp_center = nnx.data(None)
+        self.dp_scale = nnx.data(None)
+        self.dp_dscale = nnx.data(None)
+
+    def tform_pc_to_sdf_domain(self, pc: jax.Array) -> jax.Array:
+        """Map workspace points [B, M, 3] back into the mesh/SDF-normalized domain."""
+        mean = self.dp_mean[:, None, :]            # [B,1,3]
+        mls = self.dp_mls[:, None, None]           # [B,1,1]
+        center = self.dp_center[:, None, :]        # [B,1,3]
+        scale = self.dp_scale[:, None, None]       # [B,1,1]
+        dscale = self.dp_dscale[:, None, None]     # [B,1,1]
+        pc = (pc + mean) / dscale
+        pc = pc * (scale / mls) - scale * center
+        return pc
+
+    # ------------------------------------------------------------- precompute
+    def precompute_pc_feats(self, pc_surf: jax.Array, vae_key: Optional[jax.Array] = None):
+        """Encode object: pointnet plane features -> VAE recon plane features.
+
+        ``vae_key=None`` uses the VAE posterior mean (deterministic, reproducible);
+        pass a key to sample the latent like the stochastic source.
+        """
+        pc_sdf = self.tform_pc_to_sdf_domain(pc_surf)
+        planes = self.pointnet.get_plane_features(pc_sdf)
+        ori_feat = jnp.concatenate(planes, axis=1)
+        recon = self.vae_model(ori_feat, key=vae_key)[0]
+        self.recon_plane_feat = nnx.data(recon)
+
+    def unset_precompute(self):
+        self.recon_plane_feat = nnx.data(None)
+
+    # --------------------------------------------------------------- forward
+    def __call__(self, H: jax.Array, k: jax.Array, dropout_key: Optional[jax.Array] = None) -> jax.Array:
+        p = self.geometry_encoder(H, self.points_gripper)  # [B*N, npts, 3]
+        k_ext = k[:, None].repeat(p.shape[1], axis=1)
+
+        B = self.recon_plane_feat.shape[0]
+        N = H.shape[0] // B
+        npts = p.shape[1]
+        p_bn = p.reshape(B, N * npts, 3)
+        p_sdf = self.tform_pc_to_sdf_domain(p_bn)
+        pt_feats = self.pointnet.forward_with_plane_features(self.recon_plane_feat, p_sdf)
+
+        z_ext = pt_feats.reshape(B * N, npts, -1)
+        p3 = p_bn.reshape(B * N, npts, 3)
+        psi = self.feat_net(p3, k_ext, z_ext, dropout_key=dropout_key)
+        e = self.energy_net(psi.reshape(psi.shape[0], -1))
+        return e
+
+    def energy(self, x: jax.Array, k: jax.Array, dropout_key: Optional[jax.Array] = None) -> jax.Array:
+        H = math_utils.SO3_R3().exp_map(x).to_matrix()
+        return self.__call__(H, k, dropout_key=dropout_key)
+
+    def score(self, x: jax.Array, k: jax.Array, create_graph: bool = False,
+              dropout_key: Optional[jax.Array] = None) -> jax.Array:
+        del create_graph
+
+        def energy_fn(x_):
+            return self.energy(x_, k, dropout_key=dropout_key).sum()
+
+        return -jax.grad(energy_fn)(x)
+
+    def compute_sdf(self, pts: jax.Array, key: Optional[jax.Array] = None,
+                    dropout_key: Optional[jax.Array] = None) -> jax.Array:
+        pt_feats = self.pointnet.forward_with_plane_features(self.recon_plane_feat, pts)
+        if key is None:
+            key = jax.random.PRNGKey(0)
+        k = jax.random.uniform(key, pts.shape[:-1])
+        feats = self.feat_net(pts, k, pt_feats, dropout_key=dropout_key)
+        return feats[..., 0]
+
+    def sample_grasps(self, data_sample: Dict, num_samples: int = 10,
+                      vae_key: Optional[jax.Array] = None) -> jax.Array:
+        pc_surf = data_sample["pc_surf"][None, ...]
+        self.set_dom_params(_batch_dom_params(data_sample))
+        self.precompute_pc_feats(pc_surf, vae_key=vae_key)
+        lang_dyn = AnnLangDynSE3(model=self, **self.samp_cfg)
+        H = lang_dyn.sample(batch_size=num_samples)
+        self.unset_precompute()
+        self.unset_dom_params()
+        return H
+
+
+def _batch_dom_params(sample: Dict) -> Dict:
+    """Add a leading batch dim to a single sample's domain params."""
+    out = {}
+    for key in ("pc_surf_mean", "norm_center"):
+        out[key] = jnp.asarray(sample[key])[None, ...]
+    for key in ("mesh_load_scale", "norm_scale", "data_scale"):
+        out[key] = jnp.asarray(sample[key]).reshape(1)
+    return out
+
+
+def get_meta_module(arch: str, *args, **kwargs):
     """Factory function to get meta modules."""
     if kwargs.get("rngs", None) is None:
         kwargs["rngs"] = nnx.Rngs(0)
 
     if arch == "VnnEbmSe3":
         return MetaVnnEbmSe3(*args, **kwargs)
+    elif arch == "VSIGD":
+        return MetaVSIGD(*args, **kwargs)
     else:
         raise ValueError(f"Unknown arch: {arch}")

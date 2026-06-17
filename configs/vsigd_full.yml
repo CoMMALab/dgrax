@@ -1,0 +1,47 @@
+# VSIGD (VAE-based) backend -- full point cloud model (train-full, 30k epochs).
+# Ported from external/vsigd/runs-dir/train-full/train_full.yml. The pointnet +
+# BetaVAE encoder is pretrained/frozen; only feat_net + energy_net were trained.
+data:
+  dataset:
+    data_dir: data-dir
+    num_pts: 1024
+    data_scale: 8
+
+model:
+  ckpt_dir: runs-dir
+  weights: runs-dir/jax_weights/vsigd_full_jax.npz
+  network:
+    arch: "VSIGD"
+    feat_net:
+      cond_fn_in: cc
+      cond_fn: film
+      dims: [512, 512, 512, 512, 512, 512, 512, 512, 512, 512]
+      in_dim: 3
+      enc_dim: 132
+      activation: "relu"
+      out_dim: 7
+      latent_size_point_features: 256
+      latent_in: [2, 4, 6, 8]
+      dropout:
+        layers_prob: 0.2
+        layers: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+    energy_net:
+      hidden_dim: 512
+    points:
+      n_points: 30
+      loc: [0.0, 0.0, 0.5]
+      scale: [0.7, 0.5, 0.7]
+    ptvae:
+      hidden_dim: 512
+      latent_dim: 256
+      pn_hidden_dim: 128
+      num_layers: 9
+      plane_resolution: 64
+  sampler:
+    T: 70
+    k_steps: 2
+    T_fit: 50
+    noise_std: 0.5
+    eps: 0.001
+    alpha: 0.001
+    deterministic: false

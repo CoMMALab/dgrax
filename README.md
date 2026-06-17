@@ -1,11 +1,62 @@
-# Grasp Diffusion JAX Quickstart
+# Diffusion Based Grasping in Jax (D-Grax)
 
-This repository contains a JAX/Flax NNX port of a grasp diffusion energy model, plus visualization and robot IK demos built around generated SE(3) grasp poses. The main workflow is:
+This repository contains a JAX/Flax NNX implementation of SE(3)-DiffusionFields and Variational Shape Inference for Grasp Diffusion on SE(3)
 
-1. Prepare ACRONYM-style grasp, mesh, point-cloud, and SDF data under `data-dir/`.
-2. Train or load the SE(3) energy model from `configs/train.yml`.
-3. Sample grasps with annealed Langevin dynamics.
-4. Visualize, validate, or use the sampled grasps inside a Panda diffusion-guided IK demo.
+
+## Install as a Library
+The grasp-synthesis model is exposed as a pip-installable package so it can be
+dropped into a planning pipeline (e.g. alongside `pyroffi`) without the demo or
+training tooling.
+
+```bash
+pip install -e .            # core: generate + score (jax, flax, numpy, pyyaml)
+```
+
+The model can be loaded through DGrax by downloading the weights and passing them into the module.
+```python
+import numpy as np
+from grasp_diffusion import DGrax
+
+gd = DGrax.from_pretrained("runs-dir/jax_weights/ae_ckpt_best_jax.npz")
+
+# pointcloud: (N, 3) object surface points in metres, in your own world frame
+pointcloud = np.load("test-pc/object_points.npy")
+
+# 1) Generate grasps — returns (n_grasps, 4, 4) SE(3) poses in the input frame
+grasps = gd.generate(pointcloud, n_grasps=20)
+
+# (optionally) also get the energy of each sampled grasp
+grasps, energy = gd.generate(pointcloud, n_grasps=20, return_energy=True)
+
+# 2) Score externally proposed grasps (lower energy = better)
+energies = gd.score(pointcloud, grasps)            # (M,)
+best = grasps[np.argsort(energies)]                # rank for a planner
+```
+
+The model works in an object-centred, `data_scale`-scaled frame; `DGrax`
+mean-centres the point cloud internally and returns/accepts grasps in your input
+frame (metres), so it composes directly with IK/motion planners. Pass
+`center=False` if your cloud is already object-centred. The underlying meta-module
+(for score-gradient/guided use, as in `diffusion_ik.py`) is available via `gd.model`.
+
+### Choosing a backend
+
+`DGrax` supports two architecture: `"VnnEbmSe3"` or `"VSIGD"`
+
+```python
+# VSIGD (VAE) backend -- config names its own weights:
+gd = DGrax.from_config("configs/vsigd_full.yml")
+
+# VSIGD additionally needs the object's mesh-normalization params (from your
+# mesh2sdf preprocessing). Same generate()/score() surface otherwise:
+dom = {"mesh_load_scale": s, "norm_scale": ns, "norm_center": nc}  # nc: (3,)
+grasps = gd.generate(pointcloud, n_grasps=20, dom_params=dom)
+```
+
+For pipelines that already hold normalised, model-frame samples (e.g. dataset
+fixtures), `generate_from_sample(sample, n)` / `score_from_sample(sample, grasps)`
+operate directly on a sample dict (`pc_surf` plus, for VSIGD, the domain-param
+keys) and return model-frame results without coordinate conversion.
 
 ## Repository Layout
 
@@ -41,7 +92,7 @@ rmdir grasp-diffusion-jax
 `-- example_diffusion_ik.py    # interactive Panda IK demo
 ```
 
-## Setup
+<!-- ## Setup
 
 Create an environment and install the pinned dependencies:
 
@@ -52,221 +103,16 @@ pip install -r requirements.txt
 ```
 
 The pinned `requirements.txt` targets CUDA 13 JAX packages. If you are on CPU or a different CUDA stack, install the matching `jax`/`jaxlib` wheels for your machine before running the demos.
+ -->
 
-Some scripts also depend on local or optional packages:
 
-- `example_diffusion_ik.py`, `visualize_problem.py`, and `diffusion_ik.py` expect a sibling checkout at `../pyroffi`.
-- `scripts/extract_pytorch_weights.py` requires `torch`.
-- Rendering and mesh validation use `open3d` when available; `test.py` skips render output if `open3d` is not installed.
+## References
+The original implementation of SE(3)-DiffusionFields can be found [here](https://github.com/robotgradient/grasp_diffusion). 
+The original implementation of Variational Shape Inference for Grasp Diffusion on SE(3) can be found [here](https://github.com/stalhabukhari/vsigd). 
 
-## Data Expectations
 
-The training dataset is loaded through `lib_data.dataset_acronym.AcronymPcSdfDataset`. Each split YAML points to grasp filenames under:
+[1] J. Urain, N. Funk, J. Peters, and G. Chalvatzaki, *SE(3)-DiffusionFields: Learning Smooth Cost Functions for Joint Grasp and Motion Optimization Through Diffusion*, arXiv:2209.03855, 2023. Available: https://arxiv.org/abs/2209.03855
 
-```text
-data-dir/grasps/<ClassName>/<grasp_file>.h5
-```
+[2] S. T. Bukhari, K. Agrawal, Z. Kingston, and A. Bera, *Variational Shape Inference for Grasp Diffusion on SE(3)*, IEEE Robotics and Automation Letters (RA-L), 2025. Available: https://arxiv.org/pdf/2508.17482
 
-For each grasp file, the dataset also expects:
 
-```text
-data-dir/meshes/<ClassName>/<mesh>.obj
-data-dir/mesh_sampled_pc/<ClassName>/<mesh_id>_<mesh_scale>.npy
-data-dir/sdf/<ClassName>/<mesh_id>_<mesh_scale>.npy
-```
-
-Generate cached point clouds and SDF arrays after placing raw ACRONYM-style data in `data-dir/`:
-
-```bash
-python data_prep.py --data-dir data-dir
-```
-
-Create or refresh curated split files:
-
-```bash
-python data_curate.py --classes Book Bottle Bowl Cap CellPhone Cup Hammer Mug Scissors Shampoo
-python data_curate.py --test --classes Car Mug Bottle
-```
-
-Check that a split can resolve its grasp files:
-
-```bash
-python scripts/check_dataset_integrity.py \
-  --data-dir data-dir/grasps \
-  --split-fp data-splits/curated-test.yml \
-  --detailed
-```
-
-## Quick Commands
-
-### Run a Forward Inference Smoke Test
-
-This loads `configs/train.yml` and converted weights from `runs-dir/jax_weights/ae_ckpt_best_jax.npz`, then runs encoder, energy, and score calls on synthetic inputs.
-
-```bash
-python scripts/jax_inference.py
-```
-
-### Visualize the Problem Setup
-
-Show a Panda robot, object mesh, and point cloud. This requires `../pyroffi`.
-
-```bash
-python visualize_problem.py --object Mug --n-points 1024
-```
-
-Open the printed viser URL, usually `http://localhost:8080`.
-
-### Sample and Visualize Grasps
-
-Use the converted JAX weights and sample grasps from the diffusion model:
-
-```bash
-python visualize_grasps.py --object Mug --n-grasps 20
-```
-
-To use an external point cloud instead of a named object:
-
-```bash
-python visualize_grasps.py \
-  --pointcloud test-pc/segmented_pc.ply \
-  --pc-scale 1.0 \
-  --n-grasps 20
-```
-
-### Visualize Bundled Test Arrays
-
-```bash
-python visualize_test_data.py
-```
-
-This displays `test-pc/segmented_pc.ply` with `test-grasps/grasps_generated.npy`.
-
-## Training
-
-The default training config is `configs/train.yml`. It uses:
-
-- `data-splits/splitted.yml`
-- `data-dir/`
-- `runs-dir/` for checkpoints, TensorBoard logs, and renders
-- 1024 surface points, 1024 SDF samples, and 200 grasps per sample
-
-Start a training run:
-
-```bash
-python train.py --cfg configs/train.yml --desc first-run
-```
-
-Debug on one object:
-
-```bash
-python train.py --cfg configs/train.yml --one_obj --desc debug-one-object
-```
-
-Resume from an existing session directory:
-
-```bash
-python train.py \
-  --cfg configs/train.yml \
-  --resume-sess runs-dir/<session-name> \
-  --desc resumed-run
-```
-
-Training creates a timestamped session under `runs-dir/`, copies the config into that session, writes checkpoints under `checkpoints/`, and writes TensorBoard logs under `tensorboard/`.
-
-## Evaluation
-
-Evaluate a saved training session:
-
-```bash
-python test.py \
-  --cfg-dir runs-dir/<session-name> \
-  --ckpt-fname ckpt_best.pth \
-  --split test \
-  --num-samples 100
-```
-
-Use a sampler override:
-
-```bash
-python test.py \
-  --cfg-dir runs-dir/<session-name> \
-  --ckpt-fname ckpt_best.pth \
-  --sampler-cfg configs/sample.yml \
-  --split val \
-  --num-samples 100
-```
-
-Results are written under:
-
-```text
-tests-dir/<split>-split/<session-name>/<checkpoint-name>/
-```
-
-Each evaluated object gets predicted grasps, ground-truth grasps, validity flags, optional renders, and a `test-info.yaml` summary.
-
-## Checkpoint Conversion
-
-The interactive demos load flat JAX `.npz` weights. Convert a PyTorch checkpoint with:
-
-```bash
-python scripts/extract_pytorch_weights.py
-```
-
-By default this reads:
-
-```text
-runs-dir/checkpoints/ae_ckpt_best.pth
-```
-
-and writes:
-
-```text
-runs-dir/checkpoints/ae_ckpt_best_jax.npz
-```
-
-The visualization and IK demos currently look for:
-
-```text
-runs-dir/jax_weights/ae_ckpt_best_jax.npz
-```
-
-Copy or move the converted file there if needed.
-
-## Diffusion-Guided IK Demo
-
-`diffusion_ik.py` builds a JIT-compiled Levenberg-Marquardt IK solver whose residual combines:
-
-- end-effector position/orientation error
-- diffusion model energy of the Panda hand pose
-- collision penalty against static obstacles and a dynamic sphere
-
-Run the interactive demo:
-
-```bash
-python example_diffusion_ik.py --object Mug --n-grasps 20
-```
-
-Useful speed/quality knobs:
-
-```bash
-python example_diffusion_ik.py \
-  --object Mug \
-  --n-grasps 10 \
-  --diff-seed-samples 20 \
-  --num-seeds 20 \
-  --max-iter 12 \
-  --line-search-points 3 \
-  --diff-weight 1e8 \
-  --coll-weight 3
-```
-
-The first solve compiles the fused JAX graph and can be slow. After warmup, move the target transform and obstacle sphere in the viser scene to inspect how the diffusion energy and collision term influence the Panda solution.
-
-## Notes
-
-- Model-space point clouds and grasp translations are scaled by `data_scale` from `configs/train.yml` (`8` by default).
-- The model samples SE(3) grasp matrices with annealed Langevin dynamics from `lib_nn/langevin_dynamics.py`.
-- `visualize_grasps.py` converts sampled grasp translations back to metres before display.
-- `data_curate.py` defaults to a small class list defined in `CLASS_TYPES`; pass `--classes` explicitly if your dataset uses different object categories.
-- The working tree may contain generated `__pycache__` files and large local data/checkpoint artifacts. Keep those out of commits unless you intentionally want to version them.
