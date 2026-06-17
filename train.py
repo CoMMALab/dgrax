@@ -1,16 +1,29 @@
-"""Training module for grasp-diffusion in JAX."""
+"""Training module for grasp-diffusion in JAX.
+
+Faithful JAX/Flax-NNX port of the PyTorch baseline trainer. Only the
+``feat_net`` and ``energy_net`` are optimized; the VNN ``vision_encoder`` and
+the gripper ``points_gripper`` buffer are frozen (as in the source, where
+``get_opt_params`` returns only feat_net + energy_net params).
+"""
 import argparse
+import pickle
+import shutil
 from pathlib import Path
-import time
 
 import numpy as np
 import flax
 from flax import nnx
 import jax
 import jax.numpy as jnp
+import optax
 
 from rich import print
 from rich.progress import track as rich_trackbar
+
+try:  # tensorboard is optional; fall back to a dependency-free JSONL logger
+    from torch.utils.tensorboard import SummaryWriter
+except Exception:  # ModuleNotFoundError if `tensorboard` is not installed
+    SummaryWriter = None
 
 from lib_nn import meta_modules
 from lib_nn import jax_utils
@@ -21,14 +34,103 @@ from lib_data import vis
 from lib_data import common as cmn
 
 
-DL_PARAMS = {
-    "drop_last": False,
-    "pin_memory": True,
-}
-
 N_EMD = 100
 N_CHK = 50
 N_VIS = 5
+
+# Only feat_net + energy_net are trained (vision encoder + gripper points frozen),
+# faithful to the source's get_opt_params(). Module-level so the jitted step can
+# close over it as a static filter.
+TRAINABLE = nnx.All(
+    nnx.Param,
+    nnx.Any(nnx.PathContains("feat_net"), nnx.PathContains("energy_net")),
+)
+
+
+@nnx.jit
+def jit_train_step(model, optimizer, data_batch, key):
+    """One compiled optimization step (grads w.r.t. feat_net + energy_net only)."""
+
+    def loss_fn(m):
+        loss, metrics_dict = m.train_step(data_batch, key)
+        return loss, metrics_dict
+
+    (loss, metrics_dict), grads = nnx.value_and_grad(
+        loss_fn, argnums=nnx.DiffState(0, TRAINABLE), has_aux=True
+    )(model)
+    optimizer.update(model, grads)
+    return metrics_dict
+
+
+@nnx.jit
+def jit_eval_step(model, data_batch, key):
+    """One compiled validation step (no parameter update; dropout disabled)."""
+    _, metrics_dict = model.eval_step(data_batch, key)
+    return metrics_dict
+
+
+class JsonlWriter:
+    """Minimal SummaryWriter fallback: appends scalars to a JSONL file.
+
+    Used when `tensorboard` is not installed. Install tensorboard on the cloud
+    box for real TensorBoard logs; this keeps local runs functional meanwhile.
+    """
+
+    def __init__(self, log_dir):
+        self.log_dir = Path(log_dir)
+        self.log_dir.mkdir(parents=True, exist_ok=True)
+        self._fp = open(self.log_dir / "scalars.jsonl", "a")
+
+    def add_scalar(self, key, value, step):
+        import json
+
+        self._fp.write(json.dumps({"step": int(step), "key": key, "value": float(value)}) + "\n")
+
+    def flush(self):
+        self._fp.flush()
+
+    def close(self):
+        self._fp.close()
+
+
+class DataLoader:
+    """Minimal in-process loader yielding collated dict batches as jnp arrays.
+
+    Mirrors the torch DataLoader surface used by the trainer (batch_size,
+    shuffle, drop_last). ``num_workers`` is accepted but ignored (single
+    process); add multiprocessing prefetch for faster cloud training if needed.
+    """
+
+    def __init__(self, dataset, batch_size=1, shuffle=False, drop_last=False, **_ignored):
+        self.dataset = dataset
+        self.batch_size = batch_size
+        self.shuffle = shuffle
+        self.drop_last = drop_last
+
+    def __len__(self):
+        n = len(self.dataset)
+        if self.drop_last:
+            return n // self.batch_size
+        return (n + self.batch_size - 1) // self.batch_size
+
+    @staticmethod
+    def _collate(samples):
+        batch = {}
+        for key in samples[0]:
+            vals = [np.asarray(s[key]) for s in samples]
+            batch[key] = jnp.asarray(np.stack(vals, axis=0))
+        return batch
+
+    def __iter__(self):
+        idxs = np.arange(len(self.dataset))
+        if self.shuffle:
+            np.random.shuffle(idxs)
+        for i in range(0, len(idxs), self.batch_size):
+            batch_idx = idxs[i : i + self.batch_size]
+            if self.drop_last and len(batch_idx) < self.batch_size:
+                break
+            samples = [self.dataset[int(j)] for j in batch_idx]
+            yield self._collate(samples)
 
 
 class Trainer:
@@ -46,15 +148,13 @@ class Trainer:
             cfg_val.get("render_idxs", None) if self.do_val else None
         )
 
+        # ----- datasets -----
         cfg_ds_train = cfg_ds.copy()
         cfg_ds_train["data_split"] = split["objects"]["train"]
         cfg_ds_train["one_obj"] = args.one_obj
         cfg_ds_train.update(cfg_train["dataset"])
         self.train_set = ds.AcronymPcSdfDataset(**cfg_ds_train)
-
-        cfg_train_dl = DL_PARAMS.copy()
-        cfg_train_dl.update(cfg_train["loader"])
-        self.train_loader = DataLoader(self.train_set, **cfg_train_dl)
+        self.train_loader = DataLoader(self.train_set, **cfg_train["loader"])
 
         if self.do_val:
             cfg_ds_val = cfg_ds.copy()
@@ -62,11 +162,9 @@ class Trainer:
             cfg_ds_val["one_obj"] = args.one_obj
             cfg_ds_val.update(cfg_val["dataset"])
             self.val_set = ds.AcronymPcSdfDataset(**cfg_ds_val)
+            self.val_loader = DataLoader(self.val_set, **cfg_val["loader"])
 
-            cfg_val_dl = DL_PARAMS.copy()
-            cfg_val_dl.update(cfg_val["loader"])
-            self.val_loader = DataLoader(self.val_set, **cfg_val_dl)
-
+        # ----- model -----
         cfg_opt = cfg["optimizer"]
         self.total_epochs = cfg_opt["epochs"]
         self.epoch_save_period = cfg_opt["epoch_save_period"]
@@ -74,13 +172,14 @@ class Trainer:
         self.epoch_now = 0
 
         cfg_model = cfg["model"]
-        self.device = "cuda" if jax.device_count("gpu") > 0 else "cpu"
+        self.device = "gpu" if jax.device_count("gpu") > 0 else "cpu"
 
         cfg_net = cfg_model["network"]
         cfg_samp = cfg_model["sampler"]
         arch = cfg_net.get("arch", None)
         self.model = meta_modules.get_meta_module(arch, cfg_net, cfg_opt, cfg_samp)
 
+        # ----- session dirs -----
         ckpt_dir = Path(cfg_model["ckpt_dir"])
         folder_name = cmn.get_datetime(format=True)
         if args.desc:
@@ -97,24 +196,41 @@ class Trainer:
             self.render_dir = self.sess_dir / "renders"
             self.render_dir.mkdir(exist_ok=False)
 
-        opt_params = self.model.get_opt_params()
-        self.opt = nnx.Optimizer(self.model, opt_params)
+        # ----- optimizer (feat_net + energy_net only; vision encoder frozen) -----
+        # Faithful to source get_opt_params(): only these two groups are trained.
+        self.wrt = TRAINABLE
+        lrs = cfg_opt["lr_per_group"]
+        lr_feat = lrs["feat_net"]
+        lr_energy = lrs["energy_net"]
+        assert lr_feat == lr_energy, (
+            "feat_net and energy_net LRs differ; switch to optax.multi_transform "
+            f"for per-group LRs (got {lr_feat} vs {lr_energy})."
+        )
+        self.lr = lr_feat
+        amsgrad = cfg_opt.get("ams_grad", cfg_opt.get("amsgrad", False))
+        tx = optax.amsgrad(self.lr) if amsgrad else optax.adam(self.lr)
+        self.opt = nnx.Optimizer(self.model, tx, wrt=self.wrt)
 
         self.lr_sched = None
+        self.rng_key = jax.random.PRNGKey(cfg_opt.get("seed", 0))
 
-        self.writer = SummaryWriter(log_dir=str(self.sess_dir / "tensorboard"))
-
+        tb_dir = str(self.sess_dir / "tensorboard")
+        self.writer = SummaryWriter(log_dir=tb_dir) if SummaryWriter else JsonlWriter(tb_dir)
         shutil.copy2(args.cfg, self.sess_dir)
 
         self.best_val_loss = float("inf")
         self.best_val_loss_denoise = float("inf")
 
+    def _next_key(self):
+        self.rng_key, sub = jax.random.split(self.rng_key)
+        return sub
+
     def per_epoch_metrics(self, metrics_dict, iterations, train_or_val):
         per_epoch_dict = {}
         for key in metrics_dict:
-            per_epoch_dict[key + "/" + train_or_val] = (
-                metrics_dict[key].item() / float(iterations)
-            )
+            per_epoch_dict[key + "/" + train_or_val] = float(
+                metrics_dict[key]
+            ) / float(iterations)
         print_list = [
             " {}: {} ".format(key, "%.4f" % per_epoch_dict[key])
             for key in per_epoch_dict
@@ -122,20 +238,23 @@ class Trainer:
         print("|".join(print_list))
         return per_epoch_dict
 
+    # ------------------------------------------------------------------ ckpt
+    def _model_state(self):
+        return nnx.state(self.model, self.wrt)
+
     def save_checkpoint(self, idx, val_loss, best=False):
         if best:
-            save_path = self.ckpt_save_dir / f"ckpt_best.pth"
+            save_path = self.ckpt_save_dir / "ckpt_best.pth"
         else:
             save_path = self.ckpt_save_dir / f"ckpt_{idx:03}_{val_loss}.pth"
-        state_dict = {
-            "model": self.model.parameters(),
-            "opt": self.opt.state_dict(),
+        payload = {
+            "model": flax.serialization.to_state_dict(self._model_state()),
+            "opt": flax.serialization.to_state_dict(nnx.state(self.opt)),
             "epoch": idx,
-            "val_loss": val_loss,
+            "val_loss": float(val_loss),
         }
-        if self.lr_sched is not None:
-            state_dict["lr_sched"] = self.lr_sched.state_dict()
-        jax_utils.jax_save_dict(d=state_dict, filepath=save_path)
+        with open(save_path, "wb") as f:
+            pickle.dump(payload, f)
 
     def resume(self, sess_dir):
         ckpt_files = [
@@ -143,21 +262,24 @@ class Trainer:
             for i in (sess_dir / "checkpoints").glob("*.pth")
             if "best" not in i.name
         ]
-        ckpt_files = sorted(ckpt_files, key=lambda x: int(x.name.split("_")[2]))
+        ckpt_files = sorted(ckpt_files, key=lambda x: int(x.name.split("_")[1]))
         ckpt_file = ckpt_files[-1]
-        state_dict = jnp.load(ckpt_file)
+        with open(ckpt_file, "rb") as f:
+            payload = pickle.load(f)
 
-        self.model.update(state_dict["model"])
+        model_state = flax.serialization.from_state_dict(
+            self._model_state(), payload["model"]
+        )
+        nnx.update(self.model, model_state)
         try:
-            self.opt.load_state_dict(state_dict["opt"])
-        except:
-            print(f"[red]x Optimizer state couldn't be loaded[/red]")
-        if self.lr_sched is not None and "lr_sched" in state_dict:
-            self.lr_sched.load_state_dict(state_dict["lr_sched"])
-        else:
-            print(f"[red]x LR scheduler not loaded[/red]")
-        self.epoch_now = state_dict["epoch"]
-        self.best_val_loss = state_dict["val_loss"]
+            opt_state = flax.serialization.from_state_dict(
+                nnx.state(self.opt), payload["opt"]
+            )
+            nnx.update(self.opt, opt_state)
+        except Exception:
+            print("[red]x Optimizer state couldn't be loaded[/red]")
+        self.epoch_now = payload["epoch"]
+        self.best_val_loss = payload["val_loss"]
 
         print(f"Resuming from checkpoint: {ckpt_file}")
         print(f"Epoch: {self.epoch_now}, Best Val Loss: {self.best_val_loss}")
@@ -170,35 +292,22 @@ class Trainer:
         for key in scalar_dict:
             self.writer.add_scalar(key, scalar_dict[key], epoch)
 
+    # ------------------------------------------------------------------ steps
     def train_step(self, data_batch):
-        def loss_fn(model):
-            data_batch_jax = jax_utils.tensors_dict_to_device(
-                data_batch, device=self.device
-            )
-            loss, metrics_dict = model.train_step(data_batch_jax)
-            return loss, metrics_dict
-
-        grad_fn = nnx.value_and_grad(loss_fn, self.model)
-        loss, metrics_dict, grads = grad_fn(self.model)
-        self.opt.update(grads)
-        return metrics_dict
+        data_batch = jax_utils.tensors_dict_to_device(data_batch, device=self.device)
+        step_key = self._next_key()
+        return jit_train_step(self.model, self.opt, data_batch, step_key)
 
     def val_step(self, data_batch):
-        data_batch_jax = jax_utils.tensors_dict_to_device(
-            data_batch, device=self.device
-        )
-        loss, metrics_dict = self.model.train_step(data_batch_jax)
-        return metrics_dict
+        data_batch = jax_utils.tensors_dict_to_device(data_batch, device=self.device)
+        step_key = self._next_key()
+        return jit_eval_step(self.model, data_batch, step_key)
 
     def do_epoch(self, epoch, train_or_val):
         assert train_or_val in ["train", "val"], f"Invalid mode: {train_or_val}"
-        if train_or_val == "train":
-            dataloader = self.train_loader
-        else:
-            dataloader = self.val_loader
+        dataloader = self.train_loader if train_or_val == "train" else self.val_loader
 
         epoch_metrics_dict = dict()
-
         for data_batch in rich_trackbar(
             dataloader, description=f"Working on {train_or_val} set"
         ):
@@ -209,7 +318,7 @@ class Trainer:
 
             for met in step_dict:
                 if met not in epoch_metrics_dict:
-                    epoch_metrics_dict[met] = jnp.zeros(1, dtype=jnp.float32)
+                    epoch_metrics_dict[met] = jnp.zeros((), dtype=jnp.float32)
                 epoch_metrics_dict[met] += step_dict[met]
 
         per_epoch_dict = self.per_epoch_metrics(
@@ -217,10 +326,6 @@ class Trainer:
             iterations=len(dataloader),
             train_or_val=train_or_val,
         )
-        if train_or_val == "train":
-            mem_max_B = jax.jit(lambda: jax.clear_caches())()
-            per_epoch_dict["mem_max_GB"] = mem_max_B / (1024**3)
-
         self.log_scalars_to_tensorboard(scalar_dict=per_epoch_dict, epoch=epoch)
         return per_epoch_dict
 
@@ -251,9 +356,9 @@ class Trainer:
             return
 
         epoch_metrics_dict = {
-            "emd_mu": jnp.zeros(1, dtype=jnp.float32),
-            "emd_std": jnp.zeros(1, dtype=jnp.float32),
-            "valid_rate": jnp.zeros(1, dtype=jnp.float32),
+            "emd_mu": jnp.zeros((), dtype=jnp.float32),
+            "emd_std": jnp.zeros((), dtype=jnp.float32),
+            "valid_rate": jnp.zeros((), dtype=jnp.float32),
         }
 
         for idx in rich_trackbar(
@@ -267,14 +372,11 @@ class Trainer:
             )
 
             pc_surf = data_sample["pc_surf"]
-            H_grasps_gt = data_sample["H_grasps"]
 
-            key = jax.random.PRNGKey(123)
-            with jax.random.fold_in(key, idx):
-                H_grasps_pred = self.sample_grasps(
-                    data_sample=data_sample,
-                    num_samples=N_EMD,
-                )
+            H_grasps_pred = self.sample_grasps(
+                data_sample=data_sample,
+                num_samples=N_EMD,
+            )
 
             pc_surf_mean = data_sample["pc_surf_mean"]
             data_scale = data_sample["data_scale"]
@@ -364,20 +466,11 @@ class Trainer:
 
             self.model.at_epoch_begin(epoch)
 
-            self.log_scalars_to_tensorboard(
-                {
-                    f"lr/param_group_{i}": pg["lr"]
-                    for i, pg in enumerate(self.opt.param_groups)
-                },
-                epoch,
-            )
+            self.log_scalars_to_tensorboard({"lr/param_group_0": self.lr}, epoch)
 
             t0 = cmn.get_datetime()
-
             train_dict = self.do_epoch(epoch=epoch, train_or_val="train")
-
             tn = cmn.get_datetime()
-
             print(" Epoch Time: {}".format(tn - t0))
 
             if (epoch + 1) % self.epoch_save_period == 0:
@@ -402,7 +495,8 @@ class Trainer:
             self.model.at_epoch_end(epoch)
 
             if (
-                self.render_save_period > 0
+                self.render_save_period
+                and self.render_save_period > 0
                 and epoch > 0
                 and epoch % self.render_save_period == 0
             ):

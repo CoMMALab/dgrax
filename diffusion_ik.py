@@ -10,12 +10,12 @@ minimised per seed is:
           + coll_weight * C(q)                 # soft collision penalty
 
 Everything inside the optimisation loop is compiled via JAX autodiff +
-lax.scan.  Forward kinematics use pyronot's CUDA FK kernel (linked via the
-FFI); world-collision signed distances use pyronot's CUDA collision checker
+lax.scan.  Forward kinematics use pyroffi's CUDA FK kernel (linked via the
+FFI); world-collision signed distances use pyroffi's CUDA collision checker
 (also via FFI).  The diffusion energy gradient is obtained for free through
 JAX's XLA autodiff on the same computation graph.
 
-Compared with pyronot's CUDA-accelerated solvers this is slower (pure JAX
+Compared with pyroffi's CUDA-accelerated solvers this is slower (pure JAX
 vs. hand-written CUDA LM), but it trivially incorporates any differentiable
 JAX loss term – in this case the Flax NNX energy model.
 
@@ -55,13 +55,13 @@ from jax import Array
 # Resolve paths so this file can be run from grasp-diffusion-jax/
 # ---------------------------------------------------------------------------
 _HERE = os.path.dirname(os.path.abspath(__file__))
-_PYRONOT_SRC = os.path.join(_HERE, "..", "pyronot", "src")
-if _PYRONOT_SRC not in sys.path:
-    sys.path.insert(0, _PYRONOT_SRC)
+_pyroffi_SRC = os.path.join(_HERE, "..", "pyroffi", "src")
+if _pyroffi_SRC not in sys.path:
+    sys.path.insert(0, _pyroffi_SRC)
 
-import pyronot as pk
-from pyronot.collision import RobotCollision, Sphere, collide
-from pyronot.optimization_engines._ik_primitives import _ik_residual, _LS_ALPHAS
+import pyroffi as pk
+from pyroffi.collision import RobotCollision, Sphere, collide
+from pyroffi.optimization_engines._ik_primitives import _ik_residual, _LS_ALPHAS
 
 # ---------------------------------------------------------------------------
 # Constants
@@ -104,12 +104,12 @@ def generate_diffusion_seeds(
 
     Args:
         model:            MetaVnnEbmSe3 with precomputed PC features.
-        robot:            pyronot Robot.
+        robot:            pyroffi Robot.
         robot_coll:       Robot collision object (CUDA collision path).
         hand_link_index:  Index of the end-effector link.
         obj_pose:         SE(3) world pose of the object (translation = object centre).
         pc_model:         Point cloud in model units, shape (1024, 3).
-        static_obs_geoms: Static world obstacles (list of pyronot CollGeom).
+        static_obs_geoms: Static world obstacles (list of pyroffi CollGeom).
         num_samples:      Number of diffusion grasps to sample.
         ik_seeds:         Seeds per grasp for the quick LM pre-solve.
         ik_iters:         LM iterations for the quick LM pre-solve.
@@ -224,12 +224,12 @@ def make_diffusion_ik_solver(
     set of static obstacles changes.
 
     Args:
-        robot:                  pyronot Robot.
+        robot:                  pyroffi Robot.
         hand_link_index:        Link index of the end-effector.
         robot_coll:             RobotCollision for the robot.
         model:                  MetaVnnEbmSe3 with precomputed PC latent.
         obj_pose:               World-frame pose of the object centre.
-        static_obs_geoms:       Fixed obstacle geometries (list of pyronot
+        static_obs_geoms:       Fixed obstacle geometries (list of pyroffi
                                 CollGeom objects, e.g. Sphere / Box).
         obstacle_sphere_radius: Radius of the single *dynamic* obstacle sphere.
         pos_weight:             Weight on position residual (Gauss-Newton).
@@ -292,7 +292,7 @@ def make_diffusion_ik_solver(
 
     def _energy(cfg: Array, robot_arg: pk.Robot) -> Array:
         """Diffusion model energy for the current joint config (scalar)."""
-        # CUDA FK via robot.forward_kinematics (pyronot FFI)
+        # CUDA FK via robot.forward_kinematics (pyroffi FFI)
         link_poses = robot_arg.forward_kinematics(cfg)
         T_hand = jaxlie.SE3(link_poses[hand_link_index]).as_matrix()  # (4,4)
         # Transform to object-centred frame
@@ -310,7 +310,7 @@ def make_diffusion_ik_solver(
           - Static obstacles (closed over from ``static_obs_geoms``).
           - One dynamic sphere at ``sphere_center``.
 
-        Uses pyronot's CUDA collision checker via FFI (``collide``).
+        Uses pyroffi's CUDA collision checker via FFI (``collide``).
         """
         # CUDA collision: at_config uses CUDA FK + collision capsule FFI
         coll_geom = robot_coll.at_config(robot_arg, cfg)

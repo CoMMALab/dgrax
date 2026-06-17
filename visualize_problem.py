@@ -19,9 +19,9 @@ import viser
 import yourdfpy
 from viser.extras import ViserUrdf
 
-PYRONOT_DIR = os.path.join(os.path.dirname(__file__), "..", "pyronot")
-PANDA_URDF_PATH = os.path.join(PYRONOT_DIR, "resources", "panda", "panda_spherized.urdf")
-PANDA_MESH_DIR = os.path.join(PYRONOT_DIR, "resources", "panda", "meshes")
+pyroffi_DIR = os.path.join(os.path.dirname(__file__), "..", "pyroffi")
+PANDA_URDF_PATH = os.path.join(pyroffi_DIR, "resources", "panda", "panda_spherized.urdf")
+PANDA_MESH_DIR = os.path.join(pyroffi_DIR, "resources", "panda", "meshes")
 
 DATA_DIR = os.path.join(os.path.dirname(__file__), "data-dir")
 MESH_DIR = os.path.join(DATA_DIR, "meshes")
@@ -133,8 +133,8 @@ def main():
     server = viser.ViserServer()
     server.scene.add_grid("/ground", width=2, height=2)
 
-    # Robot (spherized Panda from pyronot)
-    import pyronot as pk
+    # Robot (spherized Panda from pyroffi)
+    import pyroffi as pk
 
     urdf = yourdfpy.URDF.load(PANDA_URDF_PATH, mesh_dir=PANDA_MESH_DIR)
     urdf_vis = ViserUrdf(server, urdf, root_node_name="/robot")

@@ -30,6 +30,32 @@ class GaussianFourierProjection(nnx.Module):
         return jnp.concatenate([jnp.sin(x_proj), jnp.cos(x_proj)], axis=-1)
 
 
+class WeightNormLinear(nnx.Module):
+    """Linear layer with PyTorch-style weight normalization (``dim=0``).
+
+    Faithful port of ``torch.nn.utils.weight_norm(nn.Linear(...))``. The weight
+    is reparameterized as ``w = g * v / ||v||`` where the norm is taken over the
+    input dimension per output unit. Stored params mirror PyTorch's
+    ``weight_g`` / ``weight_v`` (here ``g`` and ``v`` in JAX kernel layout
+    ``[in, out]``), so the optimizer updates ``g`` and ``v`` rather than ``w``
+    (matching the source's training dynamics).
+    """
+
+    def __init__(self, in_dim: int, out_dim: int, rngs: nnx.Rngs = None):
+        lin = nnx.Linear(in_dim, out_dim, rngs=rngs)
+        v = lin.kernel.value  # [in, out]
+        g = jnp.sqrt(jnp.sum(v ** 2, axis=0, keepdims=True))  # [1, out]
+        self.v = nnx.Param(v)
+        self.g = nnx.Param(g)
+        self.bias = nnx.Param(lin.bias.value)
+
+    def __call__(self, x: jax.Array) -> jax.Array:
+        v = self.v.value
+        v_norm = jnp.sqrt(jnp.sum(v ** 2, axis=0, keepdims=True))
+        kernel = self.g.value * v / v_norm
+        return x @ kernel + self.bias.value
+
+
 class TimeLatentFeatureEncoder(nnx.Module):
     """Time and latent feature encoder using MLP."""
 
@@ -51,11 +77,9 @@ class TimeLatentFeatureEncoder(nnx.Module):
         feats_layers: Optional[list] = None,
         rngs: nnx.Rngs = None,
     ):
-        del dropout  # JAX uses different dropout semantics
-        del dropout_prob
-        del latent_dropout
-        del use_tanh
-        del xyz_in_all
+        del use_tanh  # source always applies output tanh (self.th); kept for back-compat
+        del xyz_in_all  # unused in this configuration (always False)
+        del latent_dropout  # unused, only for back-compat
 
         self.out_dim = out_dim
         self.latent_size = latent_size
@@ -63,6 +87,9 @@ class TimeLatentFeatureEncoder(nnx.Module):
         self.norm_layers = norm_layers
         self.latent_in = latent_in
         self.weight_norm = weight_norm
+        # per-layer dropout: list of layer indices that get dropout (after relu)
+        self.dropout = dropout
+        self.dropout_prob = dropout_prob
         self.feats_layers = (
             list(np.arange(0, len(dims) + 1)) if feats_layers is None else feats_layers
         )
@@ -93,7 +120,14 @@ class TimeLatentFeatureEncoder(nnx.Module):
             else:
                 out_dim = dims[layer + 1]
 
-            lin = nnx.Linear(dims[layer], out_dim, rngs=rngs)
+            if (
+                self.weight_norm
+                and self.norm_layers is not None
+                and layer in self.norm_layers
+            ):
+                lin = WeightNormLinear(dims[layer], out_dim, rngs=rngs)
+            else:
+                lin = nnx.Linear(dims[layer], out_dim, rngs=rngs)
             linear_layers.append(lin)
 
             if (
@@ -104,21 +138,46 @@ class TimeLatentFeatureEncoder(nnx.Module):
                 bn = nnx.LayerNorm(out_dim, rngs=rngs)
                 layer_norms.append(bn)
             else:
-                layer_norms.append(nnx.Linear(1, 1, rngs=rngs) if False else None)
+                layer_norms.append(None)
 
         self.linear_layers = nnx.List(linear_layers)
         self._layer_norms_list = [ln for ln in layer_norms]  # store as plain list (no trainables)
 
-    def __call__(self, input: jax.Array, timesteps: jax.Array, latent_vecs=None) -> jax.Array:
+    @staticmethod
+    def _dropout(x: jax.Array, key: jax.Array, p: float) -> jax.Array:
+        """Inverted dropout with an explicit key (matches F.dropout, training)."""
+        if p <= 0.0:
+            return x
+        keep = 1.0 - p
+        mask = jax.random.bernoulli(key, keep, x.shape)
+        return jnp.where(mask, x / keep, jnp.zeros_like(x))
+
+    def __call__(
+        self,
+        input: jax.Array,
+        timesteps: jax.Array,
+        latent_vecs=None,
+        dropout_key: Optional[jax.Array] = None,
+    ) -> jax.Array:
+        # dropout is active only when a key is threaded in (training); a None key
+        # means eval/inference (deterministic), mirroring the source's
+        # `training=self.training` flag on every F.dropout call.
+        deterministic = dropout_key is None
+        if not deterministic:
+            drop_keys = jax.random.split(dropout_key, self.num_layers + 1)
+
         t_emb = self.time_embed(timesteps)
         x_emb = self.x_embed(input)
         xyz = x_emb + t_emb
 
         if latent_vecs is not None:
+            if not deterministic:
+                # source applies a fixed p=0.2 dropout to the latent vector
+                latent_vecs = self._dropout(latent_vecs, drop_keys[0], 0.2)
             x = jnp.concatenate([latent_vecs, xyz, input], axis=-1)
         else:
             x = jnp.concatenate([xyz, input], axis=-1)
-        x0 = x.copy()
+        x0 = x
 
         for layer in range(self.num_layers - 1):
             lin = self.linear_layers[layer]
@@ -128,17 +187,24 @@ class TimeLatentFeatureEncoder(nnx.Module):
             x = lin(x)
 
             if layer < self.num_layers - 2:
+                ln = self._layer_norms_list[layer]
                 if (
                     self.norm_layers is not None
                     and layer in self.norm_layers
                     and not self.weight_norm
-                    and self._layer_norms_list[layer] is not None
+                    and ln is not None
                 ):
-                    x = self._layer_norms_list[layer](x)
+                    x = ln(x)
                 x = nnx.relu(x)
+                if (
+                    not deterministic
+                    and self.dropout is not None
+                    and layer in self.dropout
+                ):
+                    x = self._dropout(x, drop_keys[layer + 1], self.dropout_prob)
 
-        if hasattr(self, "th"):
-            x = jnp.tanh(x)
+        # source always applies a final tanh (self.th) to the features
+        x = jnp.tanh(x)
 
         return x
 
@@ -177,12 +243,17 @@ class MetaVnnEbmSe3(nnx.Module):
 
         cfg_points = net_cfg["points"]
         self.n_gripper_pts = cfg_points["n_points"]
-        loc = jnp.array(cfg_points["loc"], dtype=jnp.float32)
-        scale = jnp.array(cfg_points["scale"], dtype=jnp.float32)
+        loc = np.array(cfg_points["loc"], dtype=np.float32)
+        scale = np.array(cfg_points["scale"], dtype=np.float32)
 
-        key = rngs.params() if rngs else jax.random.PRNGKey(0)
-        points = jax.random.uniform(key, (1000, 3), minval=-1, maxval=1) * scale + loc
-        self.points_gripper = nnx.Param(points[: self.n_gripper_pts])
+        # Pre-sampled gripper points. Frozen (not optimized); replicates the
+        # source's numpy seed=123 sampling so from-scratch JAX training uses the
+        # same fixed points as the PyTorch baseline.
+        rng = np.random.RandomState(123)
+        points = rng.rand(1000, 3).astype(np.float32)
+        points = (points - 0.5) * 2.0
+        points = points[: self.n_gripper_pts, :] * scale + loc
+        self.points_gripper = nnx.Param(jnp.asarray(points))
 
         cfg_feat_enc = net_cfg["feat_net"]
         latent_size = cfg_feat_enc["latent_size"]
@@ -257,6 +328,10 @@ class MetaVnnEbmSe3(nnx.Module):
                     self.loss_cfg[key_weight] = weight
                 print(f"+ {key_weight}: {weight}")
 
+    def at_epoch_end(self, epoch: int):
+        """End-of-epoch hook (no-op; mirrors source)."""
+        pass
+
     def precompute_pc_feats(self, pc_surf: jax.Array):
         """Precompute point cloud features."""
         self.latent = nnx.data(self.vision_encoder(pc_surf))
@@ -265,7 +340,9 @@ class MetaVnnEbmSe3(nnx.Module):
         """Clear precomputed features."""
         self.latent = nnx.data(None)
 
-    def __call__(self, H: jax.Array, k: jax.Array) -> jax.Array:
+    def __call__(
+        self, H: jax.Array, k: jax.Array, dropout_key: Optional[jax.Array] = None
+    ) -> jax.Array:
         p = self.geometry_encoder(H, self.points_gripper)
         k_ext = k[:, None].repeat(p.shape[1], axis=1)
 
@@ -276,36 +353,60 @@ class MetaVnnEbmSe3(nnx.Module):
         z_ext = z_ext.reshape(B * N, npts, -1)
         p = p.reshape(B * N, npts, 3)
 
-        psi = self.feat_net(p, k_ext, z_ext)
+        psi = self.feat_net(p, k_ext, z_ext, dropout_key=dropout_key)
         psi_flatten = psi.reshape(psi.shape[0], -1)
         e = self.energy_net(psi_flatten)
         return e
 
-    def compute_sdf(self, pts: jax.Array) -> jax.Array:
+    def compute_sdf(
+        self,
+        pts: jax.Array,
+        key: Optional[jax.Array] = None,
+        dropout_key: Optional[jax.Array] = None,
+    ) -> jax.Array:
         npts = pts.shape[1]
         z_ext = self.latent[:, None].repeat(npts, axis=1)
 
-        k = jax.random.uniform(jax.random.PRNGKey(0), pts.shape[:-1])
-        feats = self.feat_net(pts, k, z_ext)
+        # random timestep per query point (matches torch.rand_like in source)
+        if key is None:
+            key = jax.random.PRNGKey(0)
+        k = jax.random.uniform(key, pts.shape[:-1])
+        feats = self.feat_net(pts, k, z_ext, dropout_key=dropout_key)
         return feats[..., 0]
 
-    def energy(self, x: jax.Array, k: jax.Array) -> jax.Array:
+    def energy(
+        self, x: jax.Array, k: jax.Array, dropout_key: Optional[jax.Array] = None
+    ) -> jax.Array:
         H = math_utils.SO3_R3().exp_map(x).to_matrix()
-        e = self.__call__(H, k)
+        e = self.__call__(H, k, dropout_key=dropout_key)
         return e
 
-    def score(self, x: jax.Array, k: jax.Array, create_graph: bool = False) -> jax.Array:
-        """Compute score: grad of energy w.r.t. x."""
+    def score(
+        self,
+        x: jax.Array,
+        k: jax.Array,
+        create_graph: bool = False,
+        dropout_key: Optional[jax.Array] = None,
+    ) -> jax.Array:
+        """Compute score: grad of energy w.r.t. x.
+
+        ``dropout_key`` is held fixed across the inner autodiff, so the dropout
+        mask is constant w.r.t. ``x`` (matching the single forward sampled in
+        the source's score call). ``None`` disables dropout (eval/sampling).
+        """
         del create_graph
 
         def energy_fn(x_):
-            return self.energy(x_, k).sum()
+            return self.energy(x_, k, dropout_key=dropout_key).sum()
 
         grad_fn = jax.grad(energy_fn)
         return -grad_fn(x)
 
     def train_step(
-        self, data_batch: Dict[str, jax.Array]
+        self,
+        data_batch: Dict[str, jax.Array],
+        key: jax.Array,
+        deterministic: bool = False,
     ) -> Tuple[jax.Array, Dict[str, jax.Array]]:
         pc_surf = data_batch["pc_surf"]
         H_grasps = data_batch["H_grasps"]
@@ -316,7 +417,22 @@ class MetaVnnEbmSe3(nnx.Module):
 
         H_grasps = H_grasps.reshape(-1, 4, 4)
 
-        loss_denoise = losses.loss_denoise(H=H_grasps, model=self, sigma=0.5, eps=1e-5)
+        # split the per-step key; dropout keys are dropped in eval (deterministic)
+        key_dn, key_sdf = jax.random.split(key)
+        key_dn_noise, key_dn_drop = jax.random.split(key_dn)
+        key_sdf_t, key_sdf_drop = jax.random.split(key_sdf)
+        if deterministic:
+            key_dn_drop = None
+            key_sdf_drop = None
+
+        loss_denoise = losses.loss_denoise(
+            H=H_grasps,
+            model=self,
+            key=key_dn_noise,
+            dropout_key=key_dn_drop,
+            sigma=0.5,
+            eps=1e-5,
+        )
         loss += self.loss_cfg["denoise_loss_weight"] * loss_denoise
 
         loss_sdf = None
@@ -327,7 +443,9 @@ class MetaVnnEbmSe3(nnx.Module):
             sdf_xyz = data_batch["sdf_xyz"]
             sdf_gt = data_batch["sdf_dist"]
 
-            sdf_pred = self.compute_sdf(sdf_xyz)
+            sdf_pred = self.compute_sdf(
+                sdf_xyz, key=key_sdf_t, dropout_key=key_sdf_drop
+            )
 
             if self.net_cfg["feat_net"].get("out_tanh", False):
                 sdf_gt = jnp.clip(sdf_gt, -1.0, 1.0)
@@ -345,8 +463,9 @@ class MetaVnnEbmSe3(nnx.Module):
         self.unset_precompute()
         return loss, metrics_dict
 
-    def eval_step(self, *args, **kwargs):
-        return self.train_step(*args, **kwargs)
+    def eval_step(self, data_batch, key, **kwargs):
+        # mirrors source eval_step (model.eval(): dropout disabled)
+        return self.train_step(data_batch, key, deterministic=True)
 
     def sample_grasps(
         self, data_sample: Dict[str, jax.Array], num_samples: int = 10

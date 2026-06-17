@@ -43,18 +43,18 @@ from flax import nnx
 from viser.extras import ViserUrdf
 
 # ---------------------------------------------------------------------------
-# Path setup: make pyronot and lib_nn importable
+# Path setup: make pyroffi and lib_nn importable
 # ---------------------------------------------------------------------------
 _HERE = os.path.dirname(os.path.abspath(__file__))
-_PYRONOT_SRC = os.path.join(_HERE, "..", "pyronot", "src")
-if _PYRONOT_SRC not in sys.path:
-    sys.path.insert(0, _PYRONOT_SRC)
+_pyroffi_SRC = os.path.join(_HERE, "..", "pyroffi", "src")
+if _pyroffi_SRC not in sys.path:
+    sys.path.insert(0, _pyroffi_SRC)
 if _HERE not in sys.path:
     sys.path.insert(0, _HERE)
 
-import pyronot as pk
-from pyronot.collision import Box, RobotCollision, Sphere, collide
-from pyronot._robot_srdf_parser import read_disabled_collisions_from_srdf
+import pyroffi as pk
+from pyroffi.collision import Box, RobotCollision, Sphere, collide
+from pyroffi._robot_srdf_parser import read_disabled_collisions_from_srdf
 
 from lib_nn.meta_modules import MetaVnnEbmSe3
 from diffusion_ik import DATA_SCALE, K_NOISE_EVAL, generate_diffusion_seeds, make_diffusion_ik_solver
@@ -62,9 +62,9 @@ from diffusion_ik import DATA_SCALE, K_NOISE_EVAL, generate_diffusion_seeds, mak
 # ---------------------------------------------------------------------------
 # Paths
 # ---------------------------------------------------------------------------
-_PYRONOT_RESOURCES = os.path.join(_HERE, "..", "pyronot", "resources")
-PANDA_URDF  = os.path.join(_PYRONOT_RESOURCES, "panda", "panda_spherized.urdf")
-PANDA_SRDF  = os.path.join(_PYRONOT_RESOURCES, "panda", "panda.srdf")
+_pyroffi_RESOURCES = os.path.join(_HERE, "..", "pyroffi", "resources")
+PANDA_URDF  = os.path.join(_pyroffi_RESOURCES, "panda", "panda_spherized.urdf")
+PANDA_SRDF  = os.path.join(_pyroffi_RESOURCES, "panda", "panda.srdf")
 
 _GRASP_DIR  = _HERE
 JAX_WEIGHTS = os.path.join(_GRASP_DIR, "runs-dir", "jax_weights", "ae_ckpt_best_jax.npz")

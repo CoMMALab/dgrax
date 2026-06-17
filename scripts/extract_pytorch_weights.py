@@ -16,16 +16,18 @@ CKPT_PATH = "runs-dir/checkpoints/ae_ckpt_best.pth"
 OUT_PATH = "runs-dir/checkpoints/ae_ckpt_best_jax.npz"
 
 
-def reconstruct_weight_norm(weight_v: torch.Tensor, weight_g: torch.Tensor) -> np.ndarray:
-    """Reconstruct weight from weight_norm decomposition.
+def weight_norm_g_v(weight_v: torch.Tensor, weight_g: torch.Tensor):
+    """Convert PyTorch weight_norm params to the JAX WeightNormLinear layout.
 
-    PyTorch weight_norm: weight = weight_v / ||weight_v||_col * weight_g
-    weight_v: [out, in], weight_g: [out, 1]
-    Returns effective weight as JAX kernel [in, out].
+    PyTorch (dim=0): weight_v [out, in], weight_g [out, 1], norm over `in`.
+    JAX WeightNormLinear: v is the kernel [in, out]; g is [1, out]; the norm is
+    taken over axis 0 (the `in` dim). This keeps the trainable g/v structure so
+    re-training matches the source's weight-norm dynamics (rather than folding
+    g*v into a single dense kernel).
     """
-    v_norm = weight_v.norm(dim=1, keepdim=True)  # [out, 1]
-    weight = weight_v / v_norm * weight_g         # [out, in]
-    return weight.T.numpy()                       # [in, out] for JAX
+    v = weight_v.T.numpy()              # [in, out]
+    g = weight_g.reshape(1, -1).numpy()  # [1, out]
+    return v, g
 
 
 def linear_kernel(weight: torch.Tensor) -> np.ndarray:
@@ -81,9 +83,9 @@ def main():
         key_v = f"feat_net.lin{i}.weight_v"
         key_g = f"feat_net.lin{i}.weight_g"
         key_b = f"feat_net.lin{i}.bias"
-        converted[f"feat_net.linear_layers.{i}.kernel"] = reconstruct_weight_norm(
-            sd[key_v], sd[key_g]
-        )
+        v, g = weight_norm_g_v(sd[key_v], sd[key_g])
+        converted[f"feat_net.linear_layers.{i}.v"] = v
+        converted[f"feat_net.linear_layers.{i}.g"] = g
         converted[f"feat_net.linear_layers.{i}.bias"] = sd[key_b].numpy()
 
     # lin8: plain Linear (no weight_norm)
