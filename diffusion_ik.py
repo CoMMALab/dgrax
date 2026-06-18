@@ -67,6 +67,13 @@ import pyroffi as pk
 from pyroffi.collision import RobotCollision, Sphere, collide
 from pyroffi.optimization_engines._ik_primitives import _LS_ALPHAS
 
+# Importing pyroffi's IK primitives globally enables jax_enable_x64 as an import
+# side effect. The diffusion-IK solver is float32 throughout (model weights, FK,
+# collision, normal equations), and running it in float64 on the GPU is far
+# slower to both compile and execute. Force the flag back off here, after the
+# import that sets it, so the pure-JAX FK/collision paths run in single precision.
+jax.config.update("jax_enable_x64", False)
+
 # ---------------------------------------------------------------------------
 # Constants
 # ---------------------------------------------------------------------------
