@@ -581,7 +581,10 @@ def main():
 
     @jax.jit
     def _min_sphere_dist(cfg: jnp.ndarray, sphere_ctr: jnp.ndarray) -> jnp.ndarray:
-        coll_geom  = robot_coll.at_config(robot, cfg)
+        # CUDA FK forward pass, then pose the collision geometry (mirrors
+        # RobotCollision.at_config but routed through the CUDA FK kernel).
+        link_poses = robot.forward_kinematics(cfg, use_cuda=True)
+        coll_geom  = robot_coll.coll.transform(jaxlie.SE3(link_poses))
         dyn_sphere = Sphere.from_center_and_radius(
             center=sphere_ctr,
             radius=jnp.array([OBSTACLE_RADIUS], dtype=jnp.float32),
@@ -592,7 +595,7 @@ def main():
     @jax.jit
     def _diffusion_energy(cfg: jnp.ndarray) -> jnp.ndarray:
         """Evaluate diffusion energy at current config (for display)."""
-        link_poses = robot.forward_kinematics(cfg)
+        link_poses = robot.forward_kinematics(cfg, use_cuda=True)
         T_hand = jaxlie.SE3(link_poses[hand_link_index]).as_matrix()
         H_obj  = jnp.array(obj_pose.inverse().as_matrix(), dtype=jnp.float32) @ T_hand
         H_sc   = H_obj.at[:3, 3].set(H_obj[:3, 3] * DATA_SCALE)
@@ -620,7 +623,7 @@ def main():
         elapsed_ms = (time.perf_counter() - t0) * 1000.0
 
         # Compute diagnostics
-        link_poses  = robot.forward_kinematics(solution)
+        link_poses  = robot.forward_kinematics(solution, use_cuda=True)
         actual_pose = jaxlie.SE3(link_poses[hand_link_index])
         pos_err = float(jnp.linalg.norm(actual_pose.translation() - target_pose.translation()))
         rot_err = float(jnp.linalg.norm(

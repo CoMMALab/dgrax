@@ -10,10 +10,14 @@ minimised per seed is:
           + coll_weight * C(q)                 # soft collision penalty
 
 Everything inside the optimisation loop is compiled via JAX autodiff +
-lax.scan.  Forward kinematics use pyroffi's CUDA FK kernel (linked via the
-FFI); world-collision signed distances use pyroffi's CUDA collision checker
-(also via FFI).  The diffusion energy gradient is obtained for free through
-JAX's XLA autodiff on the same computation graph.
+lax.scan.  The fused residual is evaluated under ``jax.vmap`` (seeds and
+line-search steps) and differentiated with ``jax.vjp``, so forward kinematics
+and collision signed distances use pyroffi's differentiable pure-JAX paths:
+the CUDA FK FFI has no batching rule (cannot be vmapped) and is bypassed by the
+``custom_jvp`` fallback under autodiff anyway.  The CUDA FK kernel is instead
+used for the un-vmapped, forward-only diagnostics in ``example_diffusion_ik.py``.
+The diffusion energy gradient is obtained for free through JAX's XLA autodiff on
+the same computation graph.
 
 Compared with pyroffi's CUDA-accelerated solvers this is slower (pure JAX
 vs. hand-written CUDA LM), but it trivially incorporates any differentiable
@@ -61,7 +65,7 @@ if _pyroffi_SRC not in sys.path:
 
 import pyroffi as pk
 from pyroffi.collision import RobotCollision, Sphere, collide
-from pyroffi.optimization_engines._ik_primitives import _ik_residual, _LS_ALPHAS
+from pyroffi.optimization_engines._ik_primitives import _LS_ALPHAS
 
 # ---------------------------------------------------------------------------
 # Constants
@@ -290,10 +294,8 @@ def make_diffusion_ik_solver(
     # Inner primitives (closed over constants above)
     # ------------------------------------------------------------------
 
-    def _energy(cfg: Array, robot_arg: pk.Robot) -> Array:
-        """Diffusion model energy for the current joint config (scalar)."""
-        # CUDA FK via robot.forward_kinematics (pyroffi FFI)
-        link_poses = robot_arg.forward_kinematics(cfg)
+    def _energy_from_poses(link_poses: Array) -> Array:
+        """Diffusion model energy for precomputed link poses (scalar)."""
         T_hand = jaxlie.SE3(link_poses[hand_link_index]).as_matrix()  # (4,4)
         # Transform to object-centred frame
         H_obj = _obj_tf_inv @ T_hand                        # (4,4) in metres
@@ -303,17 +305,18 @@ def make_diffusion_ik_solver(
         k_batch = jnp.full((1,), K_NOISE_EVAL, dtype=jnp.float32)
         return _model(H_batch, k_batch)[0, 0]               # scalar
 
-    def _collision(cfg: Array, sphere_center: Array, robot_arg: pk.Robot) -> Array:
-        """Soft collision penalty (scalar).
+    def _collision_from_poses(link_poses: Array, sphere_center: Array) -> Array:
+        """Soft collision penalty (scalar) for precomputed link poses.
 
         Includes:
           - Static obstacles (closed over from ``static_obs_geoms``).
           - One dynamic sphere at ``sphere_center``.
 
-        Uses pyroffi's CUDA collision checker via FFI (``collide``).
+        ``link_poses`` are the world-frame link transforms returned by the CUDA
+        FK pass; the robot collision geometry is posed via ``coll.transform``
+        (the same operation ``RobotCollision.at_config`` performs internally).
         """
-        # CUDA collision: at_config uses CUDA FK + collision capsule FFI
-        coll_geom = robot_coll.at_config(robot_arg, cfg)
+        coll_geom = robot_coll.coll.transform(jaxlie.SE3(link_poses))
         penalty = jnp.zeros((), dtype=jnp.float32)
 
         for obs in static_obs_geoms:
@@ -345,19 +348,31 @@ def make_diffusion_ik_solver(
 
         Layout: [W * f_task(6) | sqrt(dw) * E(1) | sqrt(cw) * C(1)]
 
-        The Jacobian of this vector w.r.t. cfg is computed via jax.jacrev in
-        the LM step below. XLA's CSE deduplicates the single FK forward pass that
-        is shared between the task residual, energy, and collision evaluations.
+        A single forward-kinematics pass is computed up front and shared by the
+        task, energy, and collision terms (one FK instead of relying on XLA CSE
+        to fold three separate calls).
+
+        FK uses the pure-JAX implementation here, *not* the CUDA FFI kernel: this
+        residual is evaluated under ``jax.vmap`` (over seeds and over line-search
+        steps) and differentiated with ``jax.vjp`` in the LM step.  The CUDA FK
+        FFI has no batching rule so it cannot be vmapped, and under autodiff the
+        ``custom_jvp`` on ``_fk_cuda_differentiable`` falls back to this same JAX
+        FK anyway.  CUDA FK is used for the un-vmapped, forward-only diagnostics
+        in ``example_diffusion_ik.py`` where it is a net win.
         """
+        # Single shared JAX FK pass (vmap- and autodiff-friendly).
+        link_poses = robot_arg.forward_kinematics(cfg)
+
         # Task residual (SE3 log-map, 6D)
-        f_task = _ik_residual(cfg, robot_arg, hand_link_index, target_pose)
+        T_actual = jaxlie.SE3(link_poses[hand_link_index])
+        f_task = (T_actual.inverse() @ target_pose).log()
         f_task_w = f_task * W
 
         # Diffusion energy as a single residual element
-        e_diff = _energy_penalty(_energy(cfg, robot_arg)) * _sqrt_dw
+        e_diff = _energy_penalty(_energy_from_poses(link_poses)) * _sqrt_dw
 
         # Collision penalty as a single residual element
-        c_coll = _collision(cfg, sphere_center, robot_arg) * _sqrt_cw
+        c_coll = _collision_from_poses(link_poses, sphere_center) * _sqrt_cw
 
         return jnp.concatenate([f_task_w, e_diff[None], c_coll[None]])
 
