@@ -12,7 +12,7 @@ from lib_nn import jax_utils
 from lib_nn import math_utils
 from lib_nn import losses
 from lib_nn import geometry_encoder_maps
-from lib_nn.vnn_pointnet import VNNPointnet2
+from lib_nn.vnn_pointnet import make_vision_encoder
 from lib_nn.langevin_dynamics import AnnLangDynSE3
 from lib_nn.lib_pointvae.conv_pointnet import ConvPointnet
 from lib_nn.lib_pointvae.autoencoder import BetaVAE
@@ -245,10 +245,7 @@ class MetaSE3DiffField(nnx.Module):
         self.device = "cpu"
         self.latent = nnx.data(None)
 
-        self.vision_encoder = VNNPointnet2(
-            out_features=net_cfg["vision_encoder"]["latent_size"],
-            rngs=rngs,
-        )
+        self.vision_encoder = make_vision_encoder(net_cfg["vision_encoder"], rngs)
 
         venc_ckpt_pretrained = net_cfg["vision_encoder"].get("pretrained_ckpt", None)
         if venc_ckpt_pretrained is not None:

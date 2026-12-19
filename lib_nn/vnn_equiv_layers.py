@@ -48,6 +48,20 @@ def get_graph_feature_cross(
     return feature
 
 
+def get_graph_feature(x: jax.Array, k: int = 20) -> jax.Array:
+    """Edge features (neighbor - x, x) over a kNN graph built in feature space.
+
+    x [B, C, 3, N] -> [B, 2C, 3, N, k]. Distances between VN features are rotation
+    invariant, so the graph (and the output's equivariance) is too.
+    """
+    B, C, _, N = x.shape
+    idx = knn(x.reshape(B, C * 3, N), k=k)                       # [B, N, k]
+    xt = x.transpose(0, 3, 1, 2)                                 # [B, N, C, 3]
+    nbr = jax.vmap(lambda f, i: f[i])(xt, idx)                   # [B, N, k, C, 3]
+    ctr = jnp.broadcast_to(xt[:, :, None], nbr.shape)
+    return jnp.concatenate([nbr - ctr, ctr], axis=3).transpose(0, 3, 4, 1, 2)
+
+
 class VNLinear(nnx.Module):
     """Equivariant linear layer for vector neurons."""
 
