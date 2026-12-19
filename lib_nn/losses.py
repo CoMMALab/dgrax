@@ -47,39 +47,6 @@ def loss_denoise(
     return loss
 
 
-def loss_meanflow_sg(H: jax.Array, model, key: jax.Array, dropout_key=None):
-    """GraspMeanFlow GMF-SG losses (arXiv 2608.03295, Eqs. 2-3, 18-19).
-
-    Path (t=0 data, t=1 prior): R_t = exp(t log(R1 R0^T)) R0, x_t = (1-t) x0 + t x1,
-    so omega = log(R1 R0^T), v = x1 - x0. Pairs: t ~ U(0,1], s ~ U(0,t), m ~ U(s,t).
-      boundary : u(T_t, t, t) = (omega, v)
-      semigroup: Phi_{t->s}(T_t) = sg(Phi_{m->s}(Phi_{t->m}(T_t))), geodesic distance
-    Returns (L_bd, L_sg).
-    """
-    n = H.shape[0]
-    R0, x0 = H[:, :3, :3], H[:, :3, 3]
-    k = jax.random.split(key, 5)
-    R1 = jax.vmap(jaxlie.SO3.sample_uniform)(jax.random.split(k[0], n)).as_matrix()
-    x1 = jax.random.normal(k[1], x0.shape)
-    t = jax.random.uniform(k[2], (n,), minval=1e-3, maxval=1.0)
-    s = t * jax.random.uniform(k[3], (n,))
-    m = s + (t - s) * jax.random.uniform(k[4], (n,))
-
-    w = math_utils.so3_log(R1 @ jnp.swapaxes(R0, 1, 2))
-    v = x1 - x0
-    Ht = math_utils.make_H(math_utils.so3_exp(t[:, None] * w) @ R0, x0 + t[:, None] * v)
-
-    dk = [None] * 4 if dropout_key is None else list(jax.random.split(dropout_key, 4))
-    w_b, v_b = model.velocity(Ht, t, t, dk[0])
-    l_bd = jnp.mean(jnp.sum((w_b - w) ** 2 + (v_b - v) ** 2, axis=-1))
-
-    Hd = model.flow_map(Ht, s, t, dk[1])
-    Hc = jax.lax.stop_gradient(model.flow_map(model.flow_map(Ht, m, t, dk[2]), s, m, dk[3]))
-    dR = math_utils.so3_log(Hd[:, :3, :3] @ jnp.swapaxes(Hc[:, :3, :3], 1, 2))
-    l_sg = jnp.mean(jnp.sum(dR ** 2, -1) + jnp.sum((Hd[:, :3, 3] - Hc[:, :3, 3]) ** 2, -1))
-    return l_bd, l_sg
-
-
 def loss_graspmf(H: jax.Array, model, key: jax.Array, dropout_key=None):
     """GraspMF losses (arXiv 2608.26076, Eqs. 21-22, Sec. IV-E). t=0 prior, t=1 data.
 

@@ -29,7 +29,7 @@ val:
 model:
   ckpt_dir: runs-dir
   network:
-    arch: "VnnEbmSe3"
+    arch: "SE3DiffField"
     vision_encoder:
       latent_size: 132
     feat_net:

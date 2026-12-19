@@ -17,7 +17,7 @@ import jax.numpy as jnp
 import yaml
 from flax import nnx
 
-from lib_nn.meta_modules import MetaVnnEbmSe3
+from lib_nn.meta_modules import MetaSE3DiffField
 
 JAX_WEIGHTS = "runs-dir/jax_weights/ae_ckpt_best_jax.npz"
 CONFIG_PATH = "configs/train.yml"
@@ -48,7 +48,7 @@ def _set_leaf(obj, path_parts, value):
         _set_leaf(child, rest, value)
 
 
-def load_weights(model: MetaVnnEbmSe3, npz_path: str):
+def load_weights(model: MetaSE3DiffField, npz_path: str):
     """Load converted numpy weights into an NNX model in-place."""
     data = np.load(npz_path, allow_pickle=True)
     print(f"Loading {len(data.files)} arrays from {npz_path}")
@@ -107,7 +107,7 @@ def load_weights(model: MetaVnnEbmSe3, npz_path: str):
         print("  points_gripper loaded directly.")
 
 
-def run_forward_inference(model: MetaVnnEbmSe3):
+def run_forward_inference(model: MetaSE3DiffField):
     """Run a forward pass with a synthetic point cloud and grasp poses."""
     print("\n--- Running forward inference ---")
 
@@ -174,7 +174,7 @@ def main():
     # Instantiate model with random weights first
     print("\n[Setup] Instantiating JAX model...")
     rngs = nnx.Rngs(0)
-    model = MetaVnnEbmSe3(net_cfg=cfg_net, rngs=rngs)
+    model = MetaSE3DiffField(net_cfg=cfg_net, rngs=rngs)
     print("  Model instantiated.")
 
     # Load converted PyTorch weights

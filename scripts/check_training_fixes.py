@@ -38,7 +38,7 @@ def run(name, model, lrs, batch, arch):
     assert any(k.endswith("/W") for k in frozen_before), "Fourier W missing"
 
     tx = optax.adam(1e-4)
-    if arch == "VSIGD":
+    if arch == "vsigd":
         n_dec = sum(jax.tree_util.tree_leaves(train._cond_fn_mask(nnx.state(model, wrt))))
         assert n_dec > 0, "no cond_fn params under weight decay"
         tx = optax.chain(optax.add_decayed_weights(1e-4, mask=train._cond_fn_mask), tx)
@@ -67,7 +67,7 @@ def run(name, model, lrs, batch, arch):
 def baseline():
     cfg = yaml.safe_load(open("configs/train.yml"))
     model = meta_modules.get_meta_module(
-        "VnnEbmSe3", cfg["model"]["network"], cfg["optimizer"], cfg["model"]["sampler"]
+        "SE3DiffField", cfg["model"]["network"], cfg["optimizer"], cfg["model"]["sampler"]
     )
     fx = np.load("runs-dir/fixtures/baseline_fixtures.npz", allow_pickle=True)
     rng = np.random.default_rng(0)
@@ -78,7 +78,7 @@ def baseline():
         "sdf_xyz": pc + 0.05 * jnp.asarray(rng.standard_normal(pc.shape), jnp.float32),
         "sdf_dist": jnp.asarray(rng.uniform(-0.5, 0.5, pc.shape[:2]), jnp.float32),
     }
-    run("baseline", model, cfg["optimizer"]["lr_per_group"], batch, "VnnEbmSe3")
+    run("baseline", model, cfg["optimizer"]["lr_per_group"], batch, "SE3DiffField")
     assert "vision_encoder" in str(train.trainable_filter(cfg["optimizer"]["lr_per_group"]))
     return model, {"pc_surf": pc[0]}
 
@@ -86,7 +86,7 @@ def baseline():
 def vsigd():
     cfg = yaml.safe_load(open("configs/vsigd_train_full.yml"))
     model = meta_modules.get_meta_module(
-        "VSIGD", cfg["model"]["network"], cfg["optimizer"], cfg["model"]["sampler"]
+        "vsigd", cfg["model"]["network"], cfg["optimizer"], cfg["model"]["sampler"]
     )
     train.load_encoder_weights(model, cfg["model"]["encoder_weights"])
     fx = np.load("external/vsigd/_parity_FULL.npz")
@@ -103,7 +103,7 @@ def vsigd():
         "sdf_xyz": pc + 0.05 * jnp.asarray(rng.standard_normal(pc.shape), jnp.float32),
         "sdf_dist": jnp.asarray(rng.uniform(-0.5, 0.5, pc.shape[:2]), jnp.float32),
     })
-    run("vsigd", model, cfg["optimizer"]["lr_per_group"], batch, "VSIGD")
+    run("vsigd", model, cfg["optimizer"]["lr_per_group"], batch, "vsigd")
     sample = {k: np.asarray(batch[k][0]) for k in batch if k not in ("H_grasps", "sdf_xyz", "sdf_dist")}
     return model, sample
 
@@ -114,29 +114,6 @@ def sampling(model, sample, name):
     c = model.sample_grasps(sample, num_samples=64, key=jax.random.PRNGKey(2))
     assert np.all(np.isfinite(a)) and np.array_equal(a, b) and not np.allclose(a, c)
     print(f"[{name}] sampling: finite, same key reproducible, new key differs")
-
-
-def meanflow_oracle():
-    """Loss math: for one data point the conditional path has constant spatial
-    velocity (omega, v), so an oracle returning it must give L_bd = L_sg = 0."""
-    from lib_nn import losses
-
-    H0 = math_utils.SO3_R3().sample(1, key=jax.random.PRNGKey(3))
-    k = jax.random.PRNGKey(4)
-    keys = jax.random.split(k, 5)
-    R1 = jax.vmap(jaxlie.SO3.sample_uniform)(jax.random.split(keys[0], 1)).as_matrix()
-    x1 = jax.random.normal(keys[1], (1, 3))
-    w = math_utils.so3_log(R1 @ jnp.swapaxes(H0[:, :3, :3], 1, 2))
-    v = x1 - H0[:, :3, 3]
-
-    class Oracle:
-        def velocity(self, H, s, t, dk=None):
-            return jnp.broadcast_to(w, (H.shape[0], 3)), jnp.broadcast_to(v, (H.shape[0], 3))
-        flow_map = meta_modules.MetaMeanFlowSe3.flow_map
-
-    l_bd, l_sg = losses.loss_meanflow_sg(H0, Oracle(), k)
-    assert float(l_bd) < 1e-10 and float(l_sg) < 1e-8, (l_bd, l_sg)
-    print(f"[meanflow] oracle losses bd={float(l_bd):.1e} sg={float(l_sg):.1e}")
 
 
 def graspmf_oracle():
@@ -182,7 +159,6 @@ def graspmf_projection():
 
 
 if __name__ == "__main__":
-    meanflow_oracle()
     graspmf_oracle()
     graspmf_projection()
     H = math_utils.SO3_R3().sample(20000, key=jax.random.PRNGKey(0))

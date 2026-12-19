@@ -110,7 +110,7 @@ class TimeLatentFeatureEncoder(nnx.Module):
             nnx.Linear(in_dim, enc_dim, rngs=rngs),
             nnx.silu,
         )
-        # MeanFlow: second time (h = t - s) embedded the same way and added
+        # flow models (GraspMF): second time (h = t - s) embedded the same way and added
         self.time_embed_h = nnx.Sequential(
             GaussianFourierProjection(embed_dim=enc_dim, rngs=rngs),
             nnx.Linear(enc_dim, enc_dim, rngs=rngs),
@@ -224,7 +224,7 @@ class TimeLatentFeatureEncoder(nnx.Module):
         return x
 
 
-class MetaVnnEbmSe3(nnx.Module):
+class MetaSE3DiffField(nnx.Module):
     """SE(3) Energy-Based Model for grasp diffusion."""
 
     def __init__(
@@ -481,68 +481,6 @@ class MetaVnnEbmSe3(nnx.Module):
         return H
 
 
-class MetaMeanFlowSe3(MetaVnnEbmSe3):
-    """GraspMeanFlow (arXiv 2608.03295), GMF-SG variant, on the SE3DIF backbone.
-
-    Same VNN encoder + gripper-point feat-net as ``MetaVnnEbmSe3``; the energy
-    head is replaced by a 6-D average-velocity head (omega, v) in the spatial
-    frame, conditioned on (t, h = t - s). t = 0 is data, t = 1 is the prior
-    (Haar SO(3) x N(0, I)). Flow map (Eq. 23):
-        R_s = exp(-(t - s)[omega]) R_t,   x_s = x_t - (t - s) v
-    Deviations from the paper: non-equivariant SE3DIF backbone (paper: VN-DGCNN
-    + vector-neuron head), no alpha-flow warm-up, no CFG, no EMA.
-    """
-
-    def __init__(self, net_cfg: Dict, opt_cfg=None, samp_cfg=None, rngs: nnx.Rngs = None):
-        net_cfg = {**net_cfg, "feat_net": {**net_cfg["feat_net"], "two_time": True},
-                   "energy_net": {**net_cfg["energy_net"], "out_dim": 6}}
-        super().__init__(net_cfg, opt_cfg, samp_cfg, rngs=rngs)
-
-    def velocity(self, H, s, t, dropout_key=None):
-        """Average velocity over [s, t] at state H_t: (omega [M,3], v [M,3])."""
-        p = self.geometry_encoder(H, self.points_gripper)
-        B = self.latent.shape[0]
-        N = H.shape[0] // B
-        npts = p.shape[1]
-        z = self.latent[:, None, None].repeat(N, axis=1).repeat(npts, axis=2).reshape(B * N, npts, -1)
-        rep = lambda a: a[:, None].repeat(npts, axis=1)
-        psi = self.feat_net(p, rep(t), z, dropout_key=dropout_key, timesteps_h=rep(t - s))
-        out = self.energy_net(psi.reshape(psi.shape[0], -1))
-        return out[:, :3], out[:, 3:]
-
-    def flow_map(self, H, s, t, dropout_key=None):
-        """Phi_{t->s}(H_t)."""
-        w, v = self.velocity(H, s, t, dropout_key)
-        dt = (t - s)[:, None]
-        R = math_utils.so3_exp(-dt * w) @ H[:, :3, :3]
-        return math_utils.make_H(R, H[:, :3, 3] - dt * v)
-
-    def train_step(self, data_batch, key, deterministic: bool = False):
-        self.precompute_pc_feats(pc_surf=data_batch["pc_surf"])
-        H = data_batch["H_grasps"].reshape(-1, 4, 4)
-        key, dkey = jax.random.split(key)
-        l_bd, l_sg = losses.loss_meanflow_sg(H, self, key, None if deterministic else dkey)
-        loss = self.loss_cfg["boundary_loss_weight"] * l_bd + self.loss_cfg["semigroup_loss_weight"] * l_sg
-        self.unset_precompute()
-        return loss, {"loss": loss, "loss_boundary": l_bd, "loss_semigroup": l_sg}
-
-    T_PRIOR, T_DATA = 1.0, 0.0
-
-    def rollout_step(self, H, a, b):
-        """State at time a -> time b."""
-        return self.flow_map(H, b, a)
-
-    def sample_grasps(self, data_sample, num_samples: int = 10, key=None):
-        """K steps from the prior to data; K = samp_cfg['steps'] (1 = one-step)."""
-        if key is None:
-            key = jax.random.PRNGKey(0)
-        self.precompute_pc_feats(pc_surf=data_sample["pc_surf"][None])
-        H = _mf_rollout(self, math_utils.SO3_R3().sample(num_samples, key=key),
-                        int(self.samp_cfg.get("steps", 1)))
-        self.unset_precompute()
-        return H
-
-
 @functools.partial(nnx.jit, static_argnums=2)
 def _mf_rollout(model, H, steps):
     ts = jnp.linspace(model.T_PRIOR, model.T_DATA, steps + 1)
@@ -577,7 +515,7 @@ def _project_so3(M, squarings: int = 10):
     return jaxlie.SO3(q).as_matrix()
 
 
-class MetaGraspMF(MetaMeanFlowSe3):
+class MetaGraspMF(MetaSE3DiffField):
     """GraspMF (Bukhari et al., arXiv 2608.26076): Lie-group MeanFlow with an
     endpoint head, on the SE3DIF backbone (same as the paper's).
 
@@ -595,7 +533,7 @@ class MetaGraspMF(MetaMeanFlowSe3):
     def __init__(self, net_cfg: Dict, opt_cfg=None, samp_cfg=None, rngs: nnx.Rngs = None):
         net_cfg = {**net_cfg, "feat_net": {**net_cfg["feat_net"], "two_time": True},
                    "energy_net": {**net_cfg["energy_net"], "out_dim": 12}}
-        MetaVnnEbmSe3.__init__(self, net_cfg, opt_cfg, samp_cfg, rngs=rngs)
+        super().__init__(net_cfg, opt_cfg, samp_cfg, rngs=rngs)
         # lambda_semi warm-up factor in [0, 1]; set per epoch by train.py (not a Param: not trained/saved)
         self.semi_ramp = nnx.Variable(jnp.asarray(1.0))
 
@@ -609,11 +547,15 @@ class MetaGraspMF(MetaMeanFlowSe3):
         return _project_so3(out[:, :9].reshape(-1, 3, 3)), out[:, 9:]
 
     def _head(self, H, s, t, dropout_key=None):
-        w, v = MetaMeanFlowSe3.velocity(self, H, s, t, dropout_key)  # raw head output, split 3 | rest
-        return jnp.concatenate([w, v], -1)
-
-    def velocity(self, H, s, t, dropout_key=None):
-        raise NotImplementedError("GraspMF predicts an endpoint; use endpoint()/flow_map()")
+        """Raw 12-D head output at state H, conditioned on (t, h = t - s)."""
+        p = self.geometry_encoder(H, self.points_gripper)
+        B = self.latent.shape[0]
+        N = H.shape[0] // B
+        npts = p.shape[1]
+        z = self.latent[:, None, None].repeat(N, axis=1).repeat(npts, axis=2).reshape(B * N, npts, -1)
+        rep = lambda a: a[:, None].repeat(npts, axis=1)
+        psi = self.feat_net(p, rep(t), z, dropout_key=dropout_key, timesteps_h=rep(t - s))
+        return self.energy_net(psi.reshape(psi.shape[0], -1))
 
     def flow_map(self, H, s, t, dropout_key=None):
         """Phi(H, s, t): state at time s -> time t (s <= t < 1 or s < t <= 1)."""
@@ -624,7 +566,18 @@ class MetaGraspMF(MetaMeanFlowSe3):
         return math_utils.make_H(R_new, p + a * (p1 - p))
 
     def rollout_step(self, H, a, b):
+        """State at time a -> time b."""
         return self.flow_map(H, a, b)
+
+    def sample_grasps(self, data_sample, num_samples: int = 10, key=None):
+        """K steps from the prior (t=0) to data (t=1); K = samp_cfg['steps'] (1 = one-step)."""
+        if key is None:
+            key = jax.random.PRNGKey(0)
+        self.precompute_pc_feats(pc_surf=data_sample["pc_surf"][None])
+        H = _mf_rollout(self, math_utils.SO3_R3().sample(num_samples, key=key),
+                        int(self.samp_cfg.get("steps", 1)))
+        self.unset_precompute()
+        return H
 
     def train_step(self, data_batch, key, deterministic: bool = False):
         self.precompute_pc_feats(pc_surf=data_batch["pc_surf"])
@@ -882,17 +835,24 @@ def _batch_dom_params(sample: Dict) -> Dict:
     return out
 
 
+# old arch names (pre GraspMF-paper naming) still accepted in configs
+_ARCH_ALIASES = {"VnnEbmSe3": "SE3DiffField", "VSIGD": "vsigd"}
+
+
+def canonical_arch(arch: str) -> str:
+    return _ARCH_ALIASES.get(arch, arch)
+
+
 def get_meta_module(arch: str, *args, **kwargs):
     """Factory function to get meta modules."""
     if kwargs.get("rngs", None) is None:
         kwargs["rngs"] = nnx.Rngs(0)
+    arch = canonical_arch(arch)
 
-    if arch == "VnnEbmSe3":
-        return MetaVnnEbmSe3(*args, **kwargs)
-    elif arch == "VSIGD":
+    if arch == "SE3DiffField":
+        return MetaSE3DiffField(*args, **kwargs)
+    elif arch == "vsigd":
         return MetaVSIGD(*args, **kwargs)
-    elif arch == "MeanFlowSe3":
-        return MetaMeanFlowSe3(*args, **kwargs)
     elif arch == "GraspMF":
         return MetaGraspMF(*args, **kwargs)
     else:

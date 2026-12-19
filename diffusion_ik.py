@@ -114,7 +114,7 @@ def generate_diffusion_seeds(
     bias the search toward good grasp configurations.
 
     Args:
-        model:            MetaVnnEbmSe3 with precomputed PC features.
+        model:            MetaSE3DiffField with precomputed PC features.
         robot:            pyroffi Robot.
         robot_coll:       Robot collision object (CUDA collision path).
         hand_link_index:  Index of the end-effector link.
@@ -202,7 +202,7 @@ def make_diffusion_ik_solver(
     robot: pk.Robot,
     hand_link_index: int,
     robot_coll: RobotCollision,
-    model,  # MetaVnnEbmSe3; precompute_pc_feats must have been called
+    model,  # MetaSE3DiffField; precompute_pc_feats must have been called
     obj_pose: jaxlie.SE3,
     static_obs_geoms: list,
     *,
@@ -238,7 +238,7 @@ def make_diffusion_ik_solver(
         robot:                  pyroffi Robot.
         hand_link_index:        Link index of the end-effector.
         robot_coll:             RobotCollision for the robot.
-        model:                  MetaVnnEbmSe3 with precomputed PC latent.
+        model:                  MetaSE3DiffField with precomputed PC latent.
         obj_pose:               World-frame pose of the object centre.
         static_obs_geoms:       Fixed obstacle geometries (list of pyroffi
                                 CollGeom objects, e.g. Sphere / Box).

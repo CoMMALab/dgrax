@@ -44,12 +44,14 @@ frame (metres), so it composes directly with IK/motion planners. Pass
 `generate(..., seed=0)`: same seed and input give the same grasps; pass a different `seed` for new samples.
 The encoder runs once per object: repeated `generate`/`score` calls on the same point cloud reuse its features.
 
-`DGrax` supports three architectures: `"VnnEbmSe3"`, `"VSIGD"`, or `"MeanFlowSe3"`.
+`DGrax` supports three architectures, named as in the tables of
+[Bukhari et al. (arXiv 2608.26076)](https://arxiv.org/abs/2608.26076): `"SE3DiffField"` (SE(3)-DiffusionFields),
+`"vsigd"`, or `"GraspMF"`. The older names `"VnnEbmSe3"` and `"VSIGD"` are still accepted in configs.
 
-`"MeanFlowSe3"` is GraspMeanFlow ([arXiv 2608.03295](https://arxiv.org/abs/2608.03295), GMF-SG variant) on the
-SE3DIF backbone: few-step (default one-step) generation, no energy, so `score()` is unavailable.
-Train with `python train.py --cfg configs/meanflow_train.yml`, load with
-`DGrax.from_pretrained("<session>/checkpoints/ckpt_best.pth", config_path="configs/meanflow_train.yml")`;
+`"GraspMF"` is the Lie-group MeanFlow of that paper on the SE3DiffField backbone: few-step generation
+(the paper reports T=1 and T=5), no energy, so `score()` is unavailable.
+Train with `python train.py --cfg configs/graspmf_train.yml`, load with
+`DGrax.from_pretrained("<session>/checkpoints/ckpt_best.pth", config_path="configs/graspmf_train.yml")`;
 `model.sampler.steps` sets the number of steps.
 
 ```python

@@ -33,7 +33,7 @@ model:
   ckpt_dir: runs-dir
   encoder_weights: runs-dir/jax_weights/vsigd_full_jax.npz
   network:
-    arch: "VSIGD"
+    arch: "vsigd"
     feat_net:
       cond_fn_in: cc
       cond_fn: film

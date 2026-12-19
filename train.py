@@ -197,7 +197,7 @@ class Trainer:
 
         cfg_net = cfg_model["network"]
         cfg_samp = cfg_model["sampler"]
-        arch = cfg_net.get("arch", None)
+        arch = meta_modules.canonical_arch(cfg_net.get("arch", None))
         self.model = meta_modules.get_meta_module(arch, cfg_net, cfg_opt, cfg_samp)
 
         # ----- session dirs -----
@@ -231,7 +231,7 @@ class Trainer:
         self.lr = active.pop()
         amsgrad = cfg_opt.get("ams_grad", cfg_opt.get("amsgrad", False))
         tx = optax.amsgrad(self.lr) if amsgrad else optax.adam(self.lr)
-        if arch == "VSIGD":
+        if arch == "vsigd":
             # upstream: torch Adam(weight_decay=1e-4) (coupled L2) on FiLM cond_fn params
             tx = optax.chain(optax.add_decayed_weights(1e-4, mask=_cond_fn_mask), tx)
         self.opt = nnx.Optimizer(self.model, tx, wrt=self.wrt)

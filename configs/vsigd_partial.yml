@@ -11,7 +11,7 @@ model:
   ckpt_dir: runs-dir
   weights: runs-dir/jax_weights/vsigd_partial_jax.npz
   network:
-    arch: "VSIGD"
+    arch: "vsigd"
     feat_net:
       cond_fn_in: cc
       cond_fn: film

@@ -1,13 +1,15 @@
-"""High-level grasp-synthesis API (both backends).
+"""High-level grasp-synthesis API.
 
-Wraps the SE(3) energy-based diffusion models behind one small, pipeline-friendly
-interface, supporting both architectures:
+Wraps the grasp generators behind one small, pipeline-friendly interface
+(arch names follow the tables in Bukhari et al., arXiv 2608.26076):
 
-  * ``VnnEbmSe3`` ("baseline") -- VNN-Pointnet encoder; conditions on a bare
-    surface point cloud.
-  * ``VSIGD`` ("vae") -- pretrained ConvPointnet + BetaVAE encoder; additionally
-    needs per-object mesh-normalization params (``dom_params``) to map points
-    into the SDF domain.
+  * ``SE3DiffField`` -- SE(3)-DiffusionFields: VNN-Pointnet encoder, energy model,
+    annealed Langevin; conditions on a bare surface point cloud.
+  * ``vsigd`` -- pretrained ConvPointnet + BetaVAE encoder; additionally needs
+    per-object mesh-normalization params (``dom_params``) to map points into the
+    SDF domain.
+  * ``GraspMF`` -- Lie-group MeanFlow on the SE3DiffField backbone; few-step
+    generation, no energy (no ``score``).
 
     from grasp_diffusion import DGrax
 
@@ -47,7 +49,7 @@ _VSIGD_DOM_KEYS = ("pc_surf_mean", "mesh_load_scale", "norm_center", "norm_scale
 class DGrax:
     """Loaded grasp-diffusion model with ``generate`` / ``score`` helpers.
 
-    Backend-agnostic: ``self.backend`` is ``"VnnEbmSe3"`` or ``"VSIGD"``.
+    Backend-agnostic: ``self.backend`` is ``"SE3DiffField"``, ``"vsigd"`` or ``"GraspMF"``.
     """
 
     def __init__(self, model, samp_cfg: dict, data_scale: float, backend: str):
@@ -76,7 +78,7 @@ class DGrax:
             weights_path: Converted flat JAX weights (``*_jax.npz``).
             config_path: Architecture/sampler YAML. Defaults to the bundled
                 baseline config (``grasp_diffusion/configs/default.yml``).
-            backend: Force ``"VnnEbmSe3"`` / ``"VSIGD"``. If ``None``, taken from
+            backend: Force ``"SE3DiffField"`` / ``"vsigd"`` / ``"GraspMF"``. If ``None``, taken from
                 the config's ``model.network.arch``.
             seed: PRNG seed used to initialise the module before weights load.
             verbose: Print how many weight arrays were loaded/skipped.
@@ -90,24 +92,25 @@ class DGrax:
         net_cfg = cfg["model"]["network"]
         samp_cfg = cfg["model"]["sampler"]
         data_scale = cfg["data"]["dataset"]["data_scale"]
-        arch = backend or net_cfg.get("arch", "VnnEbmSe3")
+        from lib_nn.meta_modules import canonical_arch
+
+        arch = canonical_arch(backend or net_cfg.get("arch", "SE3DiffField"))
 
         rngs = nnx.Rngs(seed)
-        if arch == "VnnEbmSe3":
-            from lib_nn.meta_modules import MetaVnnEbmSe3
+        if arch == "SE3DiffField":
+            from lib_nn.meta_modules import MetaSE3DiffField
 
-            model = MetaVnnEbmSe3(net_cfg=net_cfg, samp_cfg=samp_cfg, rngs=rngs)
+            model = MetaSE3DiffField(net_cfg=net_cfg, samp_cfg=samp_cfg, rngs=rngs)
             _load_weights(model, weights_path, verbose=verbose)
-        elif arch == "VSIGD":
+        elif arch == "vsigd":
             from lib_nn.meta_modules import MetaVSIGD
 
             model = MetaVSIGD(net_cfg=net_cfg, samp_cfg=samp_cfg, rngs=rngs)
             _load_weights_vsigd(model, weights_path, verbose=verbose)
-        elif arch in ("MeanFlowSe3", "GraspMF"):
-            from lib_nn.meta_modules import MetaGraspMF, MetaMeanFlowSe3
+        elif arch == "GraspMF":
+            from lib_nn.meta_modules import MetaGraspMF
 
-            cls_ = MetaMeanFlowSe3 if arch == "MeanFlowSe3" else MetaGraspMF
-            model = cls_(net_cfg=net_cfg, samp_cfg=samp_cfg, rngs=rngs)
+            model = MetaGraspMF(net_cfg=net_cfg, samp_cfg=samp_cfg, rngs=rngs)
             _load_train_ckpt(model, weights_path)
         else:
             raise ValueError(f"Unknown arch/backend: {arch}")
@@ -142,7 +145,7 @@ class DGrax:
 
     @property
     def is_vsigd(self) -> bool:
-        return self._backend == "VSIGD"
+        return self._backend == "vsigd"
 
     @property
     def model(self):
@@ -224,8 +227,8 @@ class DGrax:
         ``grasps`` are SE(3) poses ``(M, 4, 4)`` in the same (input) frame as the
         point cloud. VSIGD requires ``dom_params`` (see :meth:`generate`).
         """
-        if self._backend in ("MeanFlowSe3", "GraspMF"):
-            raise NotImplementedError(f"{self._backend} is a flow model, not an energy; it has no score")
+        if self._backend == "GraspMF":
+            raise NotImplementedError("GraspMF is a flow model, not an energy; it has no score")
         grasps = _as_grasps(grasps)
         pc = _as_pointcloud(pointcloud)
 
@@ -281,7 +284,7 @@ class DGrax:
 
         self._precompute(sample, vae_seed)
         key = jax.random.PRNGKey(seed)
-        if self._backend in ("MeanFlowSe3", "GraspMF"):
+        if self._backend == "GraspMF":
             return _mf_sample(self._model, key, n_grasps)
         from lib_nn.langevin_dynamics import AnnLangDynSE3  # rollout is jitted + lru-cached
 
@@ -414,7 +417,7 @@ def _load_weights(model, npz_path: str, *, verbose: bool = False) -> None:
 
 
 def _encode(model, pc_b):
-    """Compiled encoder (VnnEbmSe3 / MeanFlowSe3)."""
+    """Compiled encoder (SE3DiffField / GraspMF)."""
     from flax import nnx
 
     global _encode_jit
@@ -427,7 +430,7 @@ _encode_jit = None
 
 
 def _mf_sample(model, key, n):
-    """Compiled MeanFlow init + K-step rollout (features already loaded)."""
+    """Compiled GraspMF init + K-step rollout (features already loaded)."""
     import functools
 
     from flax import nnx

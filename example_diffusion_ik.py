@@ -56,7 +56,7 @@ import pyroffi as pk
 from pyroffi.collision import Box, RobotCollision, Sphere, collide
 from pyroffi._robot_srdf_parser import read_disabled_collisions_from_srdf
 
-from lib_nn.meta_modules import MetaVnnEbmSe3
+from lib_nn.meta_modules import MetaSE3DiffField
 from diffusion_ik import DATA_SCALE, K_NOISE_EVAL, generate_diffusion_seeds, make_diffusion_ik_solver
 
 # ---------------------------------------------------------------------------
@@ -121,7 +121,7 @@ def _load_pointcloud(object_name: str) -> np.ndarray:
     return pc
 
 
-def _load_weights(model: MetaVnnEbmSe3, npz_path: str):
+def _load_weights(model: MetaSE3DiffField, npz_path: str):
     """Load JAX weights into model (mirrors visualize_grasps.py)."""
     data = np.load(npz_path, allow_pickle=True)
 
@@ -162,9 +162,9 @@ def _load_weights(model: MetaVnnEbmSe3, npz_path: str):
     print(f"  Loaded {loaded} arrays, skipped {skipped}.")
 
 
-def _build_model(cfg: dict, samp_cfg: dict) -> MetaVnnEbmSe3:
+def _build_model(cfg: dict, samp_cfg: dict) -> MetaSE3DiffField:
     rngs  = nnx.Rngs(0)
-    model = MetaVnnEbmSe3(net_cfg=cfg["model"]["network"], samp_cfg=samp_cfg, rngs=rngs)
+    model = MetaSE3DiffField(net_cfg=cfg["model"]["network"], samp_cfg=samp_cfg, rngs=rngs)
     _load_weights(model, JAX_WEIGHTS)
     return model
 

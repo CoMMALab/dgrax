@@ -32,7 +32,7 @@ import jax.numpy as jnp
 import yaml
 from flax import nnx
 
-from lib_nn.meta_modules import MetaVnnEbmSe3
+from lib_nn.meta_modules import MetaSE3DiffField
 from lib_nn.langevin_dynamics import AnnLangDynSE3
 from scripts.jax_inference import load_weights
 
@@ -72,7 +72,7 @@ def build_backend(name, samp_kwargs, pc):
     pc_b = jnp.asarray(pc[None])
     if name == "baseline":
         cfg = yaml.safe_load(open(cfg_path))
-        model = MetaVnnEbmSe3(net_cfg=cfg["model"]["network"], samp_cfg=samp_kwargs, rngs=nnx.Rngs(0))
+        model = MetaSE3DiffField(net_cfg=cfg["model"]["network"], samp_cfg=samp_kwargs, rngs=nnx.Rngs(0))
         load_weights(model, weights)
         model.precompute_pc_feats(pc_b)
         ds = {"pc_surf": jnp.asarray(pc)}

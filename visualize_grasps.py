@@ -22,7 +22,7 @@ from flax import nnx
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from lib_nn.meta_modules import MetaVnnEbmSe3
+from lib_nn.meta_modules import MetaSE3DiffField
 
 JAX_WEIGHTS = os.path.join(os.path.dirname(__file__), "runs-dir", "jax_weights", "ae_ckpt_best_jax.npz")
 CONFIG_PATH = os.path.join(os.path.dirname(__file__), "configs", "train.yml")
@@ -77,7 +77,7 @@ def _set_leaf(obj, path_parts, value):
         _set_leaf(child, rest, value)
 
 
-def load_weights(model: MetaVnnEbmSe3, npz_path: str):
+def load_weights(model: MetaSE3DiffField, npz_path: str):
     data = np.load(npz_path, allow_pickle=True)
     print(f"Loading {len(data.files)} arrays from {npz_path}")
     loaded = skipped = 0
@@ -108,9 +108,9 @@ def load_weights(model: MetaVnnEbmSe3, npz_path: str):
     print(f"  Loaded: {loaded}   Skipped: {skipped}")
 
 
-def build_model(cfg: dict, samp_cfg: dict) -> MetaVnnEbmSe3:
+def build_model(cfg: dict, samp_cfg: dict) -> MetaSE3DiffField:
     rngs = nnx.Rngs(0)
-    model = MetaVnnEbmSe3(net_cfg=cfg["model"]["network"], samp_cfg=samp_cfg, rngs=rngs)
+    model = MetaSE3DiffField(net_cfg=cfg["model"]["network"], samp_cfg=samp_cfg, rngs=rngs)
     load_weights(model, JAX_WEIGHTS)
     return model
 

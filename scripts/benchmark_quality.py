@@ -72,11 +72,11 @@ def grasp_metrics(pred, gt, t_thresh, r_thresh):
 def load_backend(name, weights=None):
     if name == "baseline":
         cfg = yaml.safe_load(open("configs/train.yml"))
-        from lib_nn.meta_modules import MetaVnnEbmSe3
+        from lib_nn.meta_modules import MetaSE3DiffField
         from scripts.jax_inference import load_weights
 
         w = weights or "runs-dir/jax_weights/ae_ckpt_best_jax.npz"
-        model = MetaVnnEbmSe3(net_cfg=cfg["model"]["network"],
+        model = MetaSE3DiffField(net_cfg=cfg["model"]["network"],
                               samp_cfg=cfg["model"]["sampler"], rngs=nnx.Rngs(0))
         load_weights(model, w)
         return model, "baseline"
