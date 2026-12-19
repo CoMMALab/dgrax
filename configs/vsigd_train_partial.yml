@@ -18,7 +18,7 @@ train:
   dataset:
     aug_rotation: true
   loader:
-    batch_size: 32
+    batch_size: 12  # upstream 32 needs ~76 GB; 12 fits a 40 GB A100
     shuffle: true
   render_idxs: [0, 100, 200, 300]
 
@@ -27,7 +27,7 @@ val:
   dataset:
     aug_rotation: false
   loader:
-    batch_size: 32
+    batch_size: 12  # upstream 32 needs ~76 GB; 12 fits a 40 GB A100
     shuffle: false
   render_idxs: [0, 10]
 
