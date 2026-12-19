@@ -11,3 +11,6 @@ __pycache__/
 external/*
 
 
+lib_data/optix_raycast/libraycast.so
+lib_data/optix_raycast/raycast_programs.ptx
+data-dir/partial_pc/

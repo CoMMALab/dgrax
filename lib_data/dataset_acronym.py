@@ -14,6 +14,7 @@ try:
 except ImportError:
     o3d = None
 import glob
+from lib_data import partial_pc
 
 
 class AcronymGrasps:
@@ -144,8 +145,12 @@ class AcronymPcSdfDataset:
         data_scale: float = 8.0,
         aug_rotation: bool = True,
         one_obj: bool = False,
+        partial_pc_subdir: Optional[str] = None,
     ):
+        """partial_pc_subdir: train on precomputed partial views (scripts/precompute_partial_pc.py)
+        instead of full-surface point clouds."""
         self.data_dir = data_dir
+        self.partial_pc_subdir = partial_pc_subdir
         self.num_grasps = num_grasps
         self.num_pts = num_pts
         self.num_pts_dist = num_pts_dist
@@ -205,6 +210,59 @@ class AcronymPcSdfDataset:
         mesh = grasp_obj.load_mesh()
         return mesh.sample(self.num_pts)
 
+    # ----- partial point clouds (vsigd's partial_pc training, from precomputed views) -----
+    def _partial_path(self, grasp_obj):
+        mesh_fp = Path(grasp_obj.mesh_fname)
+        return (Path(self.data_dir) / self.partial_pc_subdir / mesh_fp.parent.name
+                / f"{mesh_fp.stem}_{grasp_obj.mesh_scale}.npz")
+
+    def _partial_pc_and_grasps(self, grasp_obj, tries: int = 5):
+        """(pc [num_pts, 3] mesh frame, grasps seen by it), or None if no view yields grasps.
+
+        A random view with >= num_pts hits, then upstream's grasp filter (vsigd
+        _get_grasps(pc=...)): keep grasps with >= 10 points between the fingers.
+        """
+        d = np.load(self._partial_path(grasp_obj))
+        pts, n_hits = d["pts"], d["n_hits"]
+        assert pts.shape[1] >= self.num_pts, f"stored {pts.shape[1]} points/view < num_pts {self.num_pts}"
+        valid = np.flatnonzero(n_hits >= self.num_pts)
+        if len(valid) == 0:
+            return None
+        for _ in range(tries):
+            k = np.random.choice(valid)
+            pc = pts[k][np.random.permutation(pts.shape[1])[: self.num_pts]].astype(np.float32) + d["center"]
+            H = self._grasps_seen_by(grasp_obj, pc)
+            if H is not None:
+                return pc, H
+        return None
+
+    def _grasps_seen_by(self, grasp_obj, pc, pts_thres: int = 10, w: int = 10, c_max: int = 5):
+        """num_grasps good grasps observed by pc (port of vsigd _get_grasps with pc)."""
+        H_all = grasp_obj.good_grasps
+        rix = np.random.permutation(H_all.shape[0])
+        H_grasps = np.zeros((0, 4, 4), dtype=H_all.dtype)
+        s = c = 0
+        while True:
+            H_samp = H_all[rix[s: s + self.num_grasps * w]]
+            H_samp = H_samp[partial_pc.get_pc_mask_per_H(H_samp, pc).sum(-1) >= pts_thres]
+            s += self.num_grasps * w
+            if H_samp.shape[0] == 0:
+                c += 1
+                if c >= c_max:
+                    return None
+                continue
+            H_grasps = np.concatenate([H_grasps, H_samp], 0)
+            if H_grasps.shape[0] >= self.num_grasps:
+                return H_grasps[: self.num_grasps]
+            if s >= len(rix):
+                s = 0
+                c += 1
+                if c >= c_max:
+                    return None
+
+    def _resample_index(self):
+        return 0 if self.one_obj else np.random.randint(len(self))
+
     def _get_mesh_pcl_from_npy(self, grasp_obj):
         pc_filepath = grasp_obj.sampled_pc_filename_from_mesh_fname()
         pc = np.load(pc_filepath, mmap_mode="r")
@@ -217,9 +275,17 @@ class AcronymPcSdfDataset:
         if self.one_obj:
             index = 0
 
-        grasps_obj = self.get_graspobj_for_object(index)
-        H_grasps = self._get_grasps(grasps_obj)
-        pc_surf = self._get_mesh_pcl_from_npy(grasps_obj)
+        while True:
+            grasps_obj = self.get_graspobj_for_object(index)
+            if not self.partial_pc_subdir:
+                H_grasps = self._get_grasps(grasps_obj)
+                pc_surf = self._get_mesh_pcl_from_npy(grasps_obj)
+                break
+            r = self._partial_pc_and_grasps(grasps_obj)
+            if r is not None:
+                pc_surf, H_grasps = r
+                break
+            index = self._resample_index()  # upstream: no view yields grasps -> another object
 
         if self.use_sdf:
             xyz, sdf = self._get_sdf_from_npy(grasps_obj)
@@ -270,7 +336,8 @@ class AcronymNglodSdfDataset(AcronymPcSdfDataset):
     Reads ``{sdf_data_subdir}/{cat}/{obj}-{trace,near,rand}-*.npy`` + ``-v_center``/
     ``-v_scale`` and returns the per-object domain params MetaVSIGD needs.
     SDF points: 70% near-surface / 30% random, each half positive / half negative.
-    ponytail: partial-pc training (vsigd_partial) not ported; needs partial_pc.py.
+    With ``partial_pc_subdir`` the point cloud is a precomputed partial view instead
+    (vsigd partial_pc training; see AcronymPcSdfDataset._partial_pc_and_grasps).
     """
 
     def __init__(self, sdf_data_subdir: str, signed_dist: bool = True, **kwargs):
@@ -311,14 +378,22 @@ class AcronymNglodSdfDataset(AcronymPcSdfDataset):
     def __getitem__(self, index):
         if self.one_obj:
             index = 0
-        g = self.get_graspobj_for_object(index)
-        pc, xyz, sdf, center, scale = self._get_pc_sdf_data(g)
-        mls = g.mesh_scale
-        H = np.array(self._get_grasps(g))
+        while True:
+            g = self.get_graspobj_for_object(index)
+            pc, xyz, sdf, center, scale = self._get_pc_sdf_data(g)
+            mls = g.mesh_scale
+            # sdf-domain -> workspace -> data scale -> recentered (upstream order)
+            to_ws = lambda x: x * (mls / scale) + mls * center
+            if not self.partial_pc_subdir:
+                pc, H = to_ws(pc), np.array(self._get_grasps(g))
+                break
+            r = self._partial_pc_and_grasps(g)  # partial views are already in the workspace frame
+            if r is not None:
+                pc, H = r
+                break
+            index = self._resample_index()
 
-        # sdf-domain -> workspace -> data scale -> recentered (upstream order)
-        to_ws = lambda x: x * (mls / scale) + mls * center
-        pc, xyz, sdf = to_ws(pc) * self.data_scale, to_ws(xyz) * self.data_scale, sdf * (mls / scale) * self.data_scale
+        pc, xyz, sdf = pc * self.data_scale, to_ws(xyz) * self.data_scale, sdf * (mls / scale) * self.data_scale
         H[..., :3, -1] *= self.data_scale
         mean = pc.mean(0)
         pc, xyz = pc - mean, xyz - mean
