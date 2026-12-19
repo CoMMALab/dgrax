@@ -70,10 +70,11 @@ def render_partial_pointcloud(mesh: trimesh.Trimesh, camera_pose: np.ndarray,
     return locations[keep].astype(np.float32)
 
 
-def get_pc_mask_per_H(H, pc):
-    """[B, N] mask: which points of ``pc`` [N, 3] lie between the fingers of each grasp H [B, 4, 4]."""
+def get_pc_mask_per_H(H, pc, xp=np):
+    """[B, N] mask: which points of ``pc`` [N, 3] lie between the fingers of each grasp H [B, 4, 4].
+    xp=jax.numpy runs it on the GPU (scripts/precompute_partial_pc.py)."""
     R, t = H[:, :3, :3], H[:, :3, 3]
-    p = np.einsum("bji,bnj->bni", R, pc[None] - t[:, None])  # points in each gripper frame
+    p = xp.einsum("bji,bnj->bni", R, pc[None] - t[:, None])  # points in each gripper frame
     ctrl = get_gripper_control_pts()
     rect = ctrl[[2, 5]]
     lat_delta = 0.02

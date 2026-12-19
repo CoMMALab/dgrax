@@ -8,6 +8,9 @@ views). Per object (grasp file -> mesh at its scale) writes
                                             mesh offset), zero-padded where a view has fewer hits
         center  [3] float32                 mesh centroid: mesh-frame point = pts + center
         n_hits  [views] int32               full hit count of each view
+and next to it <mesh_stem>_<mesh_scale>_vis.npy: [views, ceil(G/8)] uint8, np.packbits of which
+of the grasp file's G good grasps each view sees (>= VIS_PTS stored points between the fingers;
+upstream vsigd's train-time filter). All-False for views with < points hits (never trained on).
 The dataset (AcronymPartialPc*) samples a view with n_hits >= num_pts per training sample.
 Resumable: existing files are skipped.
 
@@ -57,6 +60,29 @@ def render_object(g, views, backend, seed):
     return pcs, center.astype(np.float32)  # pcs relative to the centroid
 
 
+VIS_PTS = 10
+
+
+def vis_path(root, g):
+    f = out_path(root, g)
+    return f.with_name(f.stem + "_vis.npy")
+
+
+def visibility(g, d, points, chunk=25):
+    """[views, G] bool: grasp j seen in view k. Runs on the GPU in JAX."""
+    import jax
+    import jax.numpy as jnp
+    H = np.asarray(g.good_grasps, np.float32)
+    G = len(H)
+    Hp = np.concatenate([H, np.repeat(H[:1], -G % 256, 0)])  # pad: few distinct shapes to compile
+    count = jax.jit(jax.vmap(lambda pc: P.get_pc_mask_per_H(Hp, pc, xp=jnp).sum(-1)))
+    pts = d["pts"].astype(np.float32) + d["center"]
+    vis = np.concatenate([np.asarray(count(pts[s:s + chunk]))[:, :G] >= VIS_PTS
+                          for s in range(0, len(pts), chunk)])
+    vis[d["n_hits"] < points] = False
+    return vis
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--data_dir", default="data-dir")
@@ -93,6 +119,19 @@ def main():
             print(f"[{i + 1}/{len(todo)}] {f.parent.name}/{f.name}: hits min/median {n_hits.min()}/{int(np.median(n_hits))}, "
                   f"views < {a.points} hits: {(n_hits < a.points).sum()}  ({el / (i + 1):.1f} s/object, "
                   f"ETA {el / (i + 1) * (len(todo) - i - 1) / 60:.0f} min)", flush=True)
+
+    todo = [(fp, g) for fp, g in objs if not vis_path(root, g).exists()]
+    print(f"visibility: {len(todo)} objects to do")
+    for i, (fp, g) in enumerate(todo):
+        vis = visibility(g, np.load(out_path(root, g)), a.points)
+        f = vis_path(root, g)
+        np.save(f.with_name(f.stem + ".tmp.npy"), np.packbits(vis, axis=1))
+        f.with_name(f.stem + ".tmp.npy").rename(f)
+        if i % 50 == 0 or i == len(todo) - 1:
+            per_view = vis.sum(1)[vis.any(1)]
+            print(f"[{i + 1}/{len(todo)}] {f.name}: {vis.shape[1]} grasps, views with none visible "
+                  f"{(~vis.any(1)).sum()}, median visible/view {int(np.median(per_view)) if len(per_view) else 0}",
+                  flush=True)
 
 
 if __name__ == "__main__":

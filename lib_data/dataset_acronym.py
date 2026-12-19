@@ -14,7 +14,6 @@ try:
 except ImportError:
     o3d = None
 import glob
-from lib_data import partial_pc
 
 
 class AcronymGrasps:
@@ -216,49 +215,27 @@ class AcronymPcSdfDataset:
         return (Path(self.data_dir) / self.partial_pc_subdir / mesh_fp.parent.name
                 / f"{mesh_fp.stem}_{grasp_obj.mesh_scale}.npz")
 
-    def _partial_pc_and_grasps(self, grasp_obj, tries: int = 5):
-        """(pc [num_pts, 3] mesh frame, grasps seen by it), or None if no view yields grasps.
+    def _partial_pc_and_grasps(self, grasp_obj):
+        """(pc [num_pts, 3] mesh frame, num_grasps grasps it sees), or None if no view sees any.
 
-        A random view with >= num_pts hits, then upstream's grasp filter (vsigd
-        _get_grasps(pc=...)): keep grasps with >= 10 points between the fingers.
+        Uses the views and per-view grasp visibility precomputed by scripts/precompute_partial_pc.py
+        (upstream vsigd filters at train time: >= 10 points between the fingers). Like upstream,
+        grasps repeat when a view sees fewer than num_grasps.
         """
-        d = np.load(self._partial_path(grasp_obj))
+        f = self._partial_path(grasp_obj)
+        d = np.load(f)
         pts, n_hits = d["pts"], d["n_hits"]
-        assert pts.shape[1] >= self.num_pts, f"stored {pts.shape[1]} points/view < num_pts {self.num_pts}"
-        valid = np.flatnonzero(n_hits >= self.num_pts)
-        if len(valid) == 0:
+        assert pts.shape[1] == self.num_pts, f"visibility was precomputed for {pts.shape[1]} points, num_pts={self.num_pts}"
+        G = grasp_obj.good_grasps.shape[0]
+        vis = np.unpackbits(np.load(f.with_name(f.stem + "_vis.npy")), axis=1, count=G).astype(bool)
+        views = np.flatnonzero((n_hits >= self.num_pts) & vis.any(1))
+        if len(views) == 0:
             return None
-        for _ in range(tries):
-            k = np.random.choice(valid)
-            pc = pts[k][np.random.permutation(pts.shape[1])[: self.num_pts]].astype(np.float32) + d["center"]
-            H = self._grasps_seen_by(grasp_obj, pc)
-            if H is not None:
-                return pc, H
-        return None
-
-    def _grasps_seen_by(self, grasp_obj, pc, pts_thres: int = 10, w: int = 10, c_max: int = 5):
-        """num_grasps good grasps observed by pc (port of vsigd _get_grasps with pc)."""
-        H_all = grasp_obj.good_grasps
-        rix = np.random.permutation(H_all.shape[0])
-        H_grasps = np.zeros((0, 4, 4), dtype=H_all.dtype)
-        s = c = 0
-        while True:
-            H_samp = H_all[rix[s: s + self.num_grasps * w]]
-            H_samp = H_samp[partial_pc.get_pc_mask_per_H(H_samp, pc).sum(-1) >= pts_thres]
-            s += self.num_grasps * w
-            if H_samp.shape[0] == 0:
-                c += 1
-                if c >= c_max:
-                    return None
-                continue
-            H_grasps = np.concatenate([H_grasps, H_samp], 0)
-            if H_grasps.shape[0] >= self.num_grasps:
-                return H_grasps[: self.num_grasps]
-            if s >= len(rix):
-                s = 0
-                c += 1
-                if c >= c_max:
-                    return None
+        k = np.random.choice(views)
+        seen = np.flatnonzero(vis[k])
+        H = grasp_obj.good_grasps[np.random.choice(seen, self.num_grasps, replace=len(seen) < self.num_grasps)]
+        pc = pts[k][np.random.permutation(self.num_pts)].astype(np.float32) + d["center"]
+        return pc, H
 
     def _resample_index(self):
         return 0 if self.one_obj else np.random.randint(len(self))
