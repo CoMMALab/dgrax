@@ -2,6 +2,7 @@
 from typing import Optional
 import flax
 from flax import nnx
+from lib_nn import jax_utils
 import jax
 import jax.numpy as jnp
 import numpy as np
@@ -16,10 +17,10 @@ class GaussianFourierProjection(nnx.Module):
         
         key = rngs.params() if rngs else jax.random.PRNGKey(0)
         W = jax.random.normal(key, (embed_dim // 2,)) * scale
-        self.W = nnx.Param(W)
+        self.W = jax_utils.Frozen(W)  # requires_grad=False upstream
 
     def __call__(self, x: jax.Array) -> jax.Array:
-        x_proj = jnp.einsum("...,b->...b", x, self.W) * 2 * np.pi
+        x_proj = jnp.einsum("...,b->...b", x, self.W.value) * 2 * np.pi
         return jnp.concatenate([jnp.sin(x_proj), jnp.cos(x_proj)], axis=-1)
 
 

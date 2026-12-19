@@ -73,26 +73,27 @@ class SO3_R3:
         return self.matrix
 
     def sample(self, batch=1, key=None):
-        """Sample random SE(3) transforms."""
+        """Random SE(3): Haar-uniform rotation (theseus SO3.rand) + N(0, I) translation."""
         if key is None:
             key = jax.random.PRNGKey(0)
-        keys = jax.random.split(key, batch)
-        
-        rotations = []
-        translations = []
-        for k in keys:
-            k1, k2, k3 = jax.random.split(k, 3)
-            angle = jax.random.uniform(k1, (), minval=0, maxval=2 * jnp.pi)
-            axis = jax.random.normal(k2, (3,))
-            axis = axis / (jnp.linalg.norm(axis) + 1e-8)
-            rotation = jaxlie.SO3.exp(angle * axis)
-            translation = jax.random.normal(k3, (3,))
-            rotations.append(rotation)
-            translations.append(translation)
-        
-        matrices = []
-        for rot, trans in zip(rotations, translations):
-            se3_obj = jaxlie.SE3.from_rotation_and_translation(rot, trans)
-            matrices.append(se3_obj.as_matrix())
-        
-        return jnp.stack(matrices)
+        k_r, k_t = jax.random.split(key)
+        R = jax.vmap(jaxlie.SO3.sample_uniform)(jax.random.split(k_r, batch)).as_matrix()
+        H = jnp.tile(jnp.eye(4), (batch, 1, 1))
+        H = H.at[:, :3, :3].set(R)
+        return H.at[:, :3, 3].set(jax.random.normal(k_t, (batch, 3)))
+
+
+def so3_exp(w):
+    """Batched axis-angle [M,3] -> rotation matrices [M,3,3]."""
+    return jaxlie.SO3.exp(w).as_matrix()
+
+
+def so3_log(R):
+    """Batched rotation matrices [M,3,3] -> axis-angle [M,3]."""
+    return jaxlie.SO3.from_matrix(R).log()
+
+
+def make_H(R, x):
+    """[M,3,3], [M,3] -> [M,4,4]."""
+    H = jnp.tile(jnp.eye(4, dtype=R.dtype), (R.shape[0], 1, 1))
+    return H.at[:, :3, :3].set(R).at[:, :3, 3].set(x)

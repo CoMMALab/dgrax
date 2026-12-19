@@ -262,3 +262,81 @@ class AcronymPcSdfDataset:
             data_sample["rand_R"] = jnp.array(rand_R, dtype=jnp.float32)
 
         return data_sample
+
+
+class AcronymNglodSdfDataset(AcronymPcSdfDataset):
+    """Port of vsigd's PointcloudAcronymAndNglodSDFDataset (full point clouds only).
+
+    Reads ``{sdf_data_subdir}/{cat}/{obj}-{trace,near,rand}-*.npy`` + ``-v_center``/
+    ``-v_scale`` and returns the per-object domain params MetaVSIGD needs.
+    SDF points: 70% near-surface / 30% random, each half positive / half negative.
+    ponytail: partial-pc training (vsigd_partial) not ported; needs partial_pc.py.
+    """
+
+    def __init__(self, sdf_data_subdir: str, signed_dist: bool = True, **kwargs):
+        super().__init__(**kwargs)
+        self.sdf_data_path = Path(self.data_dir) / sdf_data_subdir
+        assert self.sdf_data_path.exists(), f"missing nglod SDF data: {self.sdf_data_path}"
+        self.signed_dist = signed_dist
+        assert self.use_sdf, "num_pts_dist must be > 0"
+
+    @staticmethod
+    def _pick(pts, sdf, n):
+        """n/2 positive + n/2 negative samples (negatives fall back to positives)."""
+        pos, neg = sdf[:, 0] > 0, sdf[:, 0] < 0
+        if not neg.any():
+            neg = pos
+        out_p, out_s = [], []
+        for m in (pos, neg):
+            idx = np.flatnonzero(m)
+            idx = idx[np.random.choice(len(idx), n // 2, replace=len(idx) < n // 2)]
+            out_p.append(pts[idx]); out_s.append(sdf[idx])
+        return out_p, out_s
+
+    def _get_pc_sdf_data(self, grasp_obj):
+        fn = grasp_obj.sdf_filename_from_mesh_fname()
+        base = str(self.sdf_data_path / Path(fn).parent.stem / Path(fn).stem)
+        ld = lambda s: np.load(base + s, mmap_mode="r")
+        near_n = int(self.num_pts_dist * 0.7)
+        p1, s1 = self._pick(ld("-near-pts.npy"), ld("-near-sdf.npy"), near_n)
+        p2, s2 = self._pick(ld("-rand-pts.npy"), ld("-rand-sdf.npy"), self.num_pts_dist - near_n)
+        if not self.signed_dist:
+            s1[1], s2[1] = -s1[1], -s2[1]
+        surf = ld("-trace-pts.npy")
+        surf = np.asarray(surf[np.random.permutation(surf.shape[0])[: self.num_pts]])
+        xyz = np.concatenate(p1 + p2, 0)
+        sdf = np.concatenate(s1 + s2, 0)[:, 0]
+        return surf, xyz, sdf, np.load(base + "-v_center.npy"), np.load(base + "-v_scale.npy")
+
+    def __getitem__(self, index):
+        if self.one_obj:
+            index = 0
+        g = self.get_graspobj_for_object(index)
+        pc, xyz, sdf, center, scale = self._get_pc_sdf_data(g)
+        mls = g.mesh_scale
+        H = np.array(self._get_grasps(g))
+
+        # sdf-domain -> workspace -> data scale -> recentered (upstream order)
+        to_ws = lambda x: x * (mls / scale) + mls * center
+        pc, xyz, sdf = to_ws(pc) * self.data_scale, to_ws(xyz) * self.data_scale, sdf * (mls / scale) * self.data_scale
+        H[..., :3, -1] *= self.data_scale
+        mean = pc.mean(0)
+        pc, xyz = pc - mean, xyz - mean
+        H[..., :3, -1] -= mean
+
+        out = {}
+        if self.aug_rotation:
+            R = special_ortho_group.rvs(3)
+            rH = np.eye(4); rH[:3, :3] = R
+            pc, xyz = pc @ R.T, xyz @ R.T
+            H = np.einsum("mn,bnk->bmk", rH, H)
+            out["rand_R"] = jnp.array(R, dtype=jnp.float32)
+        f32 = lambda x: jnp.array(x, dtype=jnp.float32)
+        out.update({
+            "index": jnp.array([index], dtype=jnp.int32),
+            "H_grasps": f32(H), "pc_surf": f32(pc), "pc_surf_mean": f32(mean),
+            "mesh_load_scale": np.float32(mls), "norm_scale": np.float32(scale),
+            "norm_center": f32(center), "data_scale": np.float32(self.data_scale),
+            "sdf_xyz": f32(xyz), "sdf_dist": f32(sdf),
+        })
+        return out

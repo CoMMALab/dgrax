@@ -38,28 +38,29 @@ N_EMD = 100
 N_CHK = 50
 N_VIS = 5
 
-# Only feat_net + energy_net are trained (vision encoder + gripper points frozen),
-# faithful to the source's get_opt_params(). Module-level so the jitted step can
-# close over it as a static filter.
-TRAINABLE = nnx.All(
-    nnx.Param,
-    nnx.Any(nnx.PathContains("feat_net"), nnx.PathContains("energy_net")),
-)
+def trainable_filter(lrs):
+    """Params of every module group with a positive LR in ``lr_per_group``.
+
+    Baseline: vision_encoder + feat_net + energy_net (SE3DIF trains the VNN
+    encoder end-to-end). VSIGD: pointnet/vae_model have LR -1 -> frozen.
+    """
+    groups = [g for g, lr in lrs.items() if lr is not None and lr > 0]
+    return nnx.All(nnx.Param, nnx.Any(*[nnx.PathContains(g) for g in groups]))
 
 
-@nnx.jit
-def jit_train_step(model, optimizer, data_batch, key):
-    """One compiled optimization step (grads w.r.t. feat_net + energy_net only)."""
+def make_train_step(wrt):
+    @nnx.jit
+    def jit_train_step(model, optimizer, data_batch, key):
+        def loss_fn(m):
+            return m.train_step(data_batch, key)
 
-    def loss_fn(m):
-        loss, metrics_dict = m.train_step(data_batch, key)
-        return loss, metrics_dict
+        (_, metrics_dict), grads = nnx.value_and_grad(
+            loss_fn, argnums=nnx.DiffState(0, wrt), has_aux=True
+        )(model)
+        optimizer.update(model, grads)
+        return metrics_dict
 
-    (loss, metrics_dict), grads = nnx.value_and_grad(
-        loss_fn, argnums=nnx.DiffState(0, TRAINABLE), has_aux=True
-    )(model)
-    optimizer.update(model, grads)
-    return metrics_dict
+    return jit_train_step
 
 
 @nnx.jit
@@ -133,6 +134,25 @@ class DataLoader:
             yield self._collate(samples)
 
 
+def _cond_fn_mask(params):
+    """True for FiLM conditioner params (upstream's weight-decayed group)."""
+    return jax.tree_util.tree_map_with_path(
+        lambda p, _: "cond_fn" in jax.tree_util.keystr(p), params
+    )
+
+
+def load_encoder_weights(model, npz_path):
+    """Load only pointnet.* / vae_model.* arrays from a converted VSIGD npz."""
+    from scripts.jax_inference_vsigd import _set_leaf
+
+    data = np.load(npz_path)
+    keys = [k for k in data.files if k.startswith(("pointnet.", "vae_model."))]
+    assert keys, f"no encoder weights in {npz_path}"
+    for k in keys:
+        _set_leaf(model, k.split("."), data[k])
+    print(f"> Loaded {len(keys)} frozen encoder arrays from {npz_path}")
+
+
 class Trainer:
     def __init__(self, cfg, args):
         cfg_data = cfg["data"]
@@ -153,7 +173,8 @@ class Trainer:
         cfg_ds_train["data_split"] = split["objects"]["train"]
         cfg_ds_train["one_obj"] = args.one_obj
         cfg_ds_train.update(cfg_train["dataset"])
-        self.train_set = ds.AcronymPcSdfDataset(**cfg_ds_train)
+        DS = ds.AcronymNglodSdfDataset if "sdf_data_subdir" in cfg_ds else ds.AcronymPcSdfDataset
+        self.train_set = DS(**cfg_ds_train)
         self.train_loader = DataLoader(self.train_set, **cfg_train["loader"])
 
         if self.do_val:
@@ -161,7 +182,7 @@ class Trainer:
             cfg_ds_val["data_split"] = split["objects"]["val"]
             cfg_ds_val["one_obj"] = args.one_obj
             cfg_ds_val.update(cfg_val["dataset"])
-            self.val_set = ds.AcronymPcSdfDataset(**cfg_ds_val)
+            self.val_set = DS(**cfg_ds_val)
             self.val_loader = DataLoader(self.val_set, **cfg_val["loader"])
 
         # ----- model -----
@@ -196,20 +217,25 @@ class Trainer:
             self.render_dir = self.sess_dir / "renders"
             self.render_dir.mkdir(exist_ok=False)
 
-        # ----- optimizer (feat_net + energy_net only; vision encoder frozen) -----
-        # Faithful to source get_opt_params(): only these two groups are trained.
-        self.wrt = TRAINABLE
+        # frozen pretrained encoder (VSIGD): load pointnet + VAE from the converted npz
+        enc_npz = cfg_model.get("encoder_weights", None)
+        if enc_npz is not None:
+            load_encoder_weights(self.model, enc_npz)
+
+        # ----- optimizer -----
         lrs = cfg_opt["lr_per_group"]
-        lr_feat = lrs["feat_net"]
-        lr_energy = lrs["energy_net"]
-        assert lr_feat == lr_energy, (
-            "feat_net and energy_net LRs differ; switch to optax.multi_transform "
-            f"for per-group LRs (got {lr_feat} vs {lr_energy})."
-        )
-        self.lr = lr_feat
+        self.wrt = trainable_filter(lrs)
+        active = {lr for lr in lrs.values() if lr is not None and lr > 0}
+        # ponytail: single LR; per-group LRs need optax.multi_transform
+        assert len(active) == 1, f"per-group LRs differ: {lrs}"
+        self.lr = active.pop()
         amsgrad = cfg_opt.get("ams_grad", cfg_opt.get("amsgrad", False))
         tx = optax.amsgrad(self.lr) if amsgrad else optax.adam(self.lr)
+        if arch == "VSIGD":
+            # upstream: torch Adam(weight_decay=1e-4) (coupled L2) on FiLM cond_fn params
+            tx = optax.chain(optax.add_decayed_weights(1e-4, mask=_cond_fn_mask), tx)
         self.opt = nnx.Optimizer(self.model, tx, wrt=self.wrt)
+        self._jit_train_step = make_train_step(self.wrt)
 
         self.lr_sched = None
         self.rng_key = jax.random.PRNGKey(cfg_opt.get("seed", 0))
@@ -240,7 +266,8 @@ class Trainer:
 
     # ------------------------------------------------------------------ ckpt
     def _model_state(self):
-        return nnx.state(self.model, self.wrt)
+        # all weights incl. frozen encoder / Fourier W, so a ckpt is self-contained
+        return nnx.state(self.model, nnx.Any(nnx.Param, jax_utils.Frozen))
 
     def save_checkpoint(self, idx, val_loss, best=False):
         if best:
@@ -248,8 +275,9 @@ class Trainer:
         else:
             save_path = self.ckpt_save_dir / f"ckpt_{idx:03}_{val_loss}.pth"
         payload = {
-            "model": flax.serialization.to_state_dict(self._model_state()),
-            "opt": flax.serialization.to_state_dict(nnx.state(self.opt)),
+            # pure numpy dicts: loadable under other flax/jax versions
+            "model": {"__format__": "pure", "state": jax_utils.state_to_pure(self._model_state())},
+            "opt": {"__format__": "pure", "state": jax_utils.state_to_pure(nnx.state(self.opt))},
             "epoch": idx,
             "val_loss": float(val_loss),
         }
@@ -267,14 +295,10 @@ class Trainer:
         with open(ckpt_file, "rb") as f:
             payload = pickle.load(f)
 
-        model_state = flax.serialization.from_state_dict(
-            self._model_state(), payload["model"]
-        )
+        model_state = jax_utils.load_state_payload(self._model_state(), payload["model"])
         nnx.update(self.model, model_state)
         try:
-            opt_state = flax.serialization.from_state_dict(
-                nnx.state(self.opt), payload["opt"]
-            )
+            opt_state = jax_utils.load_state_payload(nnx.state(self.opt), payload["opt"])
             nnx.update(self.opt, opt_state)
         except Exception:
             print("[red]x Optimizer state couldn't be loaded[/red]")
@@ -296,7 +320,7 @@ class Trainer:
     def train_step(self, data_batch):
         data_batch = jax_utils.tensors_dict_to_device(data_batch, device=self.device)
         step_key = self._next_key()
-        return jit_train_step(self.model, self.opt, data_batch, step_key)
+        return self._jit_train_step(self.model, self.opt, data_batch, step_key)
 
     def val_step(self, data_batch):
         data_batch = jax_utils.tensors_dict_to_device(data_batch, device=self.device)
@@ -376,6 +400,7 @@ class Trainer:
             H_grasps_pred = self.sample_grasps(
                 data_sample=data_sample,
                 num_samples=N_EMD,
+                key=self._next_key(),
             )
 
             pc_surf_mean = data_sample["pc_surf_mean"]
@@ -461,10 +486,11 @@ class Trainer:
             print(f"Val: {len(self.val_loader)}")
 
         for epoch in range(self.epoch_now, self.total_epochs):
+            if hasattr(self.model, "set_epoch"):
+                self.model.set_epoch(epoch)
             print("-" * 20)
             print(" > Epoch {}/{}".format(epoch + 1, self.total_epochs))
 
-            self.model.at_epoch_begin(epoch)
 
             self.log_scalars_to_tensorboard({"lr/param_group_0": self.lr}, epoch)
 
@@ -481,7 +507,7 @@ class Trainer:
                         k.replace("/train", "/val"): v for k, v in train_dict.items()
                     }
                 val_loss = val_dict["loss/val"]
-                val_loss_denoise = val_dict["loss_denoise/val"]
+                val_loss_denoise = val_dict.get("loss_denoise/val", val_loss)
 
                 self.save_checkpoint(epoch + 1, val_loss)
                 if val_loss < self.best_val_loss:
@@ -492,7 +518,6 @@ class Trainer:
 
             if self.lr_sched is not None:
                 self.lr_sched.step(val_loss)
-            self.model.at_epoch_end(epoch)
 
             if (
                 self.render_save_period

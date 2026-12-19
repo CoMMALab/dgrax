@@ -41,7 +41,16 @@ frame (metres), so it composes directly with IK/motion planners. Pass
 
 ### Choosing a backend
 
-`DGrax` supports two architecture: `"VnnEbmSe3"` or `"VSIGD"`
+`generate(..., seed=0)`: same seed and input give the same grasps; pass a different `seed` for new samples.
+The encoder runs once per object: repeated `generate`/`score` calls on the same point cloud reuse its features.
+
+`DGrax` supports three architectures: `"VnnEbmSe3"`, `"VSIGD"`, or `"MeanFlowSe3"`.
+
+`"MeanFlowSe3"` is GraspMeanFlow ([arXiv 2608.03295](https://arxiv.org/abs/2608.03295), GMF-SG variant) on the
+SE3DIF backbone: few-step (default one-step) generation, no energy, so `score()` is unavailable.
+Train with `python train.py --cfg configs/meanflow_train.yml`, load with
+`DGrax.from_pretrained("<session>/checkpoints/ckpt_best.pth", config_path="configs/meanflow_train.yml")`;
+`model.sampler.steps` sets the number of steps.
 
 ```python
 # VSIGD (VAE) backend -- config names its own weights:

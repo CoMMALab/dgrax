@@ -150,7 +150,7 @@ def main():
         gt = np.asarray(fx["gt_grasps"][i], dtype=np.float32)
 
         key, sk = jax.random.split(key)
-        H = np.asarray(model.sample_grasps(ds, num_samples=args.n_grasps))
+        H = np.asarray(model.sample_grasps(ds, num_samples=args.n_grasps, key=sk))
 
         # energy of samples
         precompute(model, ds, name)

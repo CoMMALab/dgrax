@@ -172,13 +172,13 @@ class Tester(Trainer):
             self._load_flat_jax_weights(state_dict)
             print("+ Loaded converted JAX weight archive (no epoch/loss metadata)")
 
-    def sample_grasps(self, data_sample, num_samples=10):
+    def sample_grasps(self, data_sample, num_samples=10, key=None):
         pc_surf = data_sample["pc_surf"]
         pc_surf = pc_surf[None, ...]
 
         self.model.precompute_pc_feats(pc_surf=pc_surf)
 
-        H = self.sampler.sample(batch_size=num_samples)
+        H = self.sampler.sample(batch_size=num_samples, key=key)
 
         self.model.unset_precompute()
         return H
@@ -227,6 +227,7 @@ class Tester(Trainer):
             H_grasps_pred = self.sample_grasps(
                 data_sample=data_sample,
                 num_samples=num_samples,
+                key=jax.random.PRNGKey(idx),
             )
 
             t1 = time.perf_counter()

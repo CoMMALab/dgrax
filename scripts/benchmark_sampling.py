@@ -260,7 +260,7 @@ def main():
         print(HEADER)
         for n in args.n_grasps:
             stats = warmup_then_measure(
-                lambda key, n=n: model.sample_grasps(ds, num_samples=n), args.warmup, args.repeats
+                lambda key, n=n: model.sample_grasps(ds, num_samples=n, key=key), args.warmup, args.repeats
             )
             _print_row(n, stats, n_steps)
 

@@ -55,6 +55,7 @@ class DGrax:
         self._samp_cfg = samp_cfg
         self.data_scale = float(data_scale)
         self._backend = backend
+        self._enc_key = None  # cache key of the object whose features are loaded
 
     # ------------------------------------------------------------------
     # Construction
@@ -102,6 +103,12 @@ class DGrax:
 
             model = MetaVSIGD(net_cfg=net_cfg, samp_cfg=samp_cfg, rngs=rngs)
             _load_weights_vsigd(model, weights_path, verbose=verbose)
+        elif arch in ("MeanFlowSe3", "GraspMF"):
+            from lib_nn.meta_modules import MetaGraspMF, MetaMeanFlowSe3
+
+            cls_ = MetaMeanFlowSe3 if arch == "MeanFlowSe3" else MetaGraspMF
+            model = cls_(net_cfg=net_cfg, samp_cfg=samp_cfg, rngs=rngs)
+            _load_train_ckpt(model, weights_path)
         else:
             raise ValueError(f"Unknown arch/backend: {arch}")
 
@@ -155,6 +162,7 @@ class DGrax:
         center: bool = True,
         return_energy: bool = False,
         vae_seed: Optional[int] = None,
+        seed: int = 0,
     ) -> Union["np.ndarray", Tuple["np.ndarray", "np.ndarray"]]:
         """Sample grasps for ``pointcloud`` via annealed Langevin dynamics.
 
@@ -171,6 +179,7 @@ class DGrax:
             return_energy: Also return the energy of each sampled grasp.
             vae_seed: VSIGD only -- seed to sample the VAE latent (stochastic
                 source behaviour). ``None`` uses the posterior mean (reproducible).
+            seed: Sampler seed; same seed + same input -> same grasps.
 
         Returns:
             ``(n_grasps, 4, 4)`` SE(3) poses in the input frame (metres), or a
@@ -182,7 +191,7 @@ class DGrax:
 
         if self.is_vsigd:
             sample, mean = self._vsigd_sample_from_cloud(pc, n_points, dom_params)
-            H = np.array(self._sample(sample, n_grasps, vae_seed))  # model frame
+            H = np.array(self._sample(sample, n_grasps, vae_seed, seed))  # model frame
             H[:, :3, 3] = (H[:, :3, 3] + mean) / self.data_scale     # -> world metres
             if not return_energy:
                 return H
@@ -192,7 +201,7 @@ class DGrax:
         # ---- baseline ----
         pc_centered, centroid = _maybe_center(pc, center)
         pc_model = pc_centered[:n_points] * self.data_scale
-        H = np.array(self._sample({"pc_surf": jnp.asarray(pc_model)}, n_grasps, None))
+        H = np.array(self._sample({"pc_surf": pc_model}, n_grasps, None, seed))
         H[:, :3, 3] /= self.data_scale
         H[:, :3, 3] += centroid
         if not return_energy:
@@ -215,6 +224,8 @@ class DGrax:
         ``grasps`` are SE(3) poses ``(M, 4, 4)`` in the same (input) frame as the
         point cloud. VSIGD requires ``dom_params`` (see :meth:`generate`).
         """
+        if self._backend in ("MeanFlowSe3", "GraspMF"):
+            raise NotImplementedError(f"{self._backend} is a flow model, not an energy; it has no score")
         grasps = _as_grasps(grasps)
         pc = _as_pointcloud(pointcloud)
 
@@ -237,6 +248,7 @@ class DGrax:
         *,
         return_energy: bool = False,
         vae_seed: Optional[int] = None,
+        seed: int = 0,
     ) -> Union["np.ndarray", Tuple["np.ndarray", "np.ndarray"]]:
         """Sample grasps from a model-frame ``sample`` dict, returns model frame.
 
@@ -246,7 +258,7 @@ class DGrax:
         normalised samples (e.g. dataset fixtures); no coordinate conversion is
         applied.
         """
-        H = np.array(self._sample(sample, n_grasps, vae_seed))
+        H = np.array(self._sample(sample, n_grasps, vae_seed, seed))
         if not return_energy:
             return H
         return H, self.score_from_sample(sample, H)
@@ -258,34 +270,52 @@ class DGrax:
         H = np.asarray(grasps_model, dtype=np.float32)
         self._precompute(sample)
         k_eval = jnp.full((len(H),), 1e-3)
-        energies = np.array(self._model(jnp.asarray(H), k_eval)).flatten()
-        self._model.unset_precompute()
-        if self.is_vsigd:
-            self._model.unset_dom_params()
-        return energies
+        return np.array(self._model(jnp.asarray(H), k_eval)).flatten()
 
     # ------------------------------------------------------------------
     # Internals
     # ------------------------------------------------------------------
-    def _sample(self, sample: dict, n_grasps: int, vae_seed: Optional[int]):
-        if self.is_vsigd:
-            import jax
+    def _sample(self, sample: dict, n_grasps: int, vae_seed: Optional[int], seed: int = 0):
+        """Encode (cached per object) then run the compiled sampler; stays on device."""
+        import jax
 
-            vae_key = None if vae_seed is None else jax.random.PRNGKey(vae_seed)
-            return self._model.sample_grasps(sample, num_samples=n_grasps, vae_key=vae_key)
-        return self._model.sample_grasps(sample, num_samples=n_grasps)
+        self._precompute(sample, vae_seed)
+        key = jax.random.PRNGKey(seed)
+        if self._backend in ("MeanFlowSe3", "GraspMF"):
+            return _mf_sample(self._model, key, n_grasps)
+        from lib_nn.langevin_dynamics import AnnLangDynSE3  # rollout is jitted + lru-cached
 
-    def _precompute(self, sample: dict):
+        return AnnLangDynSE3(model=self._model, **self._samp_cfg).sample(n_grasps, key=key)
+
+    def _precompute(self, sample: dict, vae_seed: Optional[int] = None):
+        """Load the object's encoder features, skipping work if they are already loaded.
+
+        Single-entry cache keyed on the point cloud (+ VSIGD dom params / VAE seed):
+        repeated generate/score calls on the same object skip the encoder.
+        VSIGD's encoder stays eager: jitting it made the following rollout
+        bimodal (2.3 s / 4.0 s per process) on the A5000; eager is a stable ~2.5 s.
+        """
+        import hashlib
+
+        import jax
         import jax.numpy as jnp
 
-        pc_b = jnp.asarray(sample["pc_surf"])[None]
+        h = hashlib.blake2b(digest_size=16)
+        for k in sorted(sample):
+            h.update(k.encode()); h.update(np.asarray(sample[k], np.float32).tobytes())
+        cache_key = (h.hexdigest(), vae_seed)
+        if cache_key == self._enc_key:
+            return
+        pc_b = jnp.asarray(sample["pc_surf"], jnp.float32)[None]
         if self.is_vsigd:
             from lib_nn.meta_modules import _batch_dom_params
 
+            vae_key = None if vae_seed is None else jax.random.PRNGKey(vae_seed)
             self._model.set_dom_params(_batch_dom_params(sample))
-            self._model.precompute_pc_feats(pc_b, vae_key=None)
+            self._model.precompute_pc_feats(pc_b, vae_key=vae_key)
         else:
-            self._model.precompute_pc_feats(pc_b)
+            _encode(self._model, pc_b)
+        self._enc_key = cache_key
 
     def _vsigd_sample_from_cloud(self, pc, n_points, dom_params, vae_seed=None):
         """Build a VSIGD model-frame sample from a world-frame cloud + dom_params."""
@@ -322,11 +352,9 @@ class DGrax:
         H = np.array(grasps_world, dtype=np.float32, copy=True)
         H[:, :3, 3] -= centroid
         H[:, :3, 3] *= self.data_scale
-        self._model.precompute_pc_feats(jnp.asarray(pc_model[None]))
+        self._precompute({"pc_surf": pc_model})
         k_eval = jnp.full((len(H),), 1e-3)
-        energies = np.array(self._model(jnp.asarray(H), k_eval)).flatten()
-        self._model.unset_precompute()
-        return energies
+        return np.array(self._model(jnp.asarray(H), k_eval)).flatten()
 
 
 # ---------------------------------------------------------------------------
@@ -383,6 +411,54 @@ def _load_weights(model, npz_path: str, *, verbose: bool = False) -> None:
         )
     if verbose:
         print(f"Loaded {loaded} weight arrays from {npz_path} (skipped {skipped}).")
+
+
+def _encode(model, pc_b):
+    """Compiled encoder (VnnEbmSe3 / MeanFlowSe3)."""
+    from flax import nnx
+
+    global _encode_jit
+    if _encode_jit is None:
+        _encode_jit = nnx.jit(lambda m, p: m.precompute_pc_feats(p))
+    _encode_jit(model, pc_b)
+
+
+_encode_jit = None
+
+
+def _mf_sample(model, key, n):
+    """Compiled MeanFlow init + K-step rollout (features already loaded)."""
+    import functools
+
+    from flax import nnx
+    from lib_nn import math_utils
+    from lib_nn.meta_modules import _mf_rollout
+
+    global _mf_sample_jit
+    if _mf_sample_jit is None:
+        @functools.partial(nnx.jit, static_argnums=2)
+        def f(m, k, n):
+            return _mf_rollout(m, math_utils.SO3_R3().sample(n, key=k), int(m.samp_cfg.get("steps", 1)))
+        _mf_sample_jit = f
+    return _mf_sample_jit(model, key, n)
+
+
+_mf_sample_jit = None
+
+
+def _load_train_ckpt(model, path: str) -> None:
+    """Load a ``train.py`` checkpoint (pickled flax state dict of Param + Frozen)."""
+    import pickle
+
+    from flax import nnx
+    from lib_nn.jax_utils import Frozen
+
+    with open(path, "rb") as f:
+        payload = pickle.load(f)
+    target = nnx.state(model, nnx.Any(nnx.Param, Frozen))
+    from lib_nn.jax_utils import load_state_payload
+
+    nnx.update(model, load_state_payload(target, payload["model"]))
 
 
 def _load_weights_vsigd(model, npz_path: str, *, verbose: bool = False) -> None:

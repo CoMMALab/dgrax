@@ -12,12 +12,13 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 from flax import nnx
+from lib_nn import jax_utils
 
 
 class GaussianFourierProjection(nnx.Module):
     def __init__(self, embed_dim, scale=30.0, rngs=None):
         key = rngs.params() if rngs else jax.random.PRNGKey(0)
-        self.W = nnx.Param(jax.random.normal(key, (embed_dim // 2,)) * scale)
+        self.W = jax_utils.Frozen(jax.random.normal(key, (embed_dim // 2,)) * scale)
 
     def __call__(self, x):
         x_proj = jnp.einsum("...,b->...b", x, self.W.value) * 2 * np.pi

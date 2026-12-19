@@ -1,8 +1,10 @@
 """SE(3) energy-based model architecture for grasp diffusion."""
+import functools
 from typing import Dict, Any, Optional, Tuple
 import flax
 from flax import nnx
 import jax
+import jaxlie
 import jax.numpy as jnp
 import numpy as np
 
@@ -26,10 +28,10 @@ class GaussianFourierProjection(nnx.Module):
         
         key = rngs.params() if rngs else jax.random.PRNGKey(0)
         W = jax.random.normal(key, (embed_dim // 2,)) * scale
-        self.W = nnx.Param(W)
+        self.W = jax_utils.Frozen(W)  # requires_grad=False upstream
 
     def __call__(self, x: jax.Array) -> jax.Array:
-        x_proj = jnp.einsum("...,b->...b", x, self.W) * 2 * np.pi
+        x_proj = jnp.einsum("...,b->...b", x, self.W.value) * 2 * np.pi
         return jnp.concatenate([jnp.sin(x_proj), jnp.cos(x_proj)], axis=-1)
 
 
@@ -78,6 +80,7 @@ class TimeLatentFeatureEncoder(nnx.Module):
         use_tanh: bool = False,
         latent_dropout: bool = False,
         feats_layers: Optional[list] = None,
+        two_time: bool = False,
         rngs: nnx.Rngs = None,
     ):
         del use_tanh  # source always applies output tanh (self.th); kept for back-compat
@@ -107,6 +110,12 @@ class TimeLatentFeatureEncoder(nnx.Module):
             nnx.Linear(in_dim, enc_dim, rngs=rngs),
             nnx.silu,
         )
+        # MeanFlow: second time (h = t - s) embedded the same way and added
+        self.time_embed_h = nnx.Sequential(
+            GaussianFourierProjection(embed_dim=enc_dim, rngs=rngs),
+            nnx.Linear(enc_dim, enc_dim, rngs=rngs),
+            nnx.silu,
+        ) if two_time else None
 
         dims = [latent_size + enc_dim + in_dim] + dims + [out_dim]
         self.num_layers = len(dims)
@@ -161,6 +170,7 @@ class TimeLatentFeatureEncoder(nnx.Module):
         timesteps: jax.Array,
         latent_vecs=None,
         dropout_key: Optional[jax.Array] = None,
+        timesteps_h: Optional[jax.Array] = None,
     ) -> jax.Array:
         # dropout is active only when a key is threaded in (training); a None key
         # means eval/inference (deterministic), mirroring the source's
@@ -170,6 +180,8 @@ class TimeLatentFeatureEncoder(nnx.Module):
             drop_keys = jax.random.split(dropout_key, self.num_layers + 1)
 
         t_emb = self.time_embed(timesteps)
+        if timesteps_h is not None:
+            t_emb = t_emb + self.time_embed_h(timesteps_h)
         x_emb = self.x_embed(input)
         xyz = x_emb + t_emb
 
@@ -271,6 +283,7 @@ class MetaVnnEbmSe3(nnx.Module):
             norm_layers=cfg_feat_enc.get("norm_layers", ()),
             weight_norm=cfg_feat_enc.get("weight_norm", True),
             feats_layers=cfg_feat_enc.get("feats_layers", None),
+            two_time=cfg_feat_enc.get("two_time", False),
             rngs=rngs,
         )
 
@@ -312,28 +325,6 @@ class MetaVnnEbmSe3(nnx.Module):
                 "lr": lrs["energy_net"],
             },
         ]
-
-    def at_epoch_begin(self, epoch: int):
-        """Update loss weights at epoch begin."""
-        assert self.loss_cfg is not None
-        for key in self.loss_cfg:
-            if "_schedule" in key:
-                params_sched = self.loss_cfg[key]
-                r0, r1 = params_sched["range"]
-                del_t = params_sched["epochs"]
-                e0 = params_sched["epoch0"]
-
-                key_weight = key.replace("_schedule", "_weight")
-                weight = self.loss_cfg[key_weight]
-                if epoch >= e0:
-                    w = (r1 - r0) * (epoch - e0) / del_t
-                    weight = min(max(w, r0), r1)
-                    self.loss_cfg[key_weight] = weight
-                print(f"+ {key_weight}: {weight}")
-
-    def at_epoch_end(self, epoch: int):
-        """End-of-epoch hook (no-op; mirrors source)."""
-        pass
 
     def precompute_pc_feats(self, pc_surf: jax.Array):
         """Precompute point cloud features."""
@@ -471,7 +462,8 @@ class MetaVnnEbmSe3(nnx.Module):
         return self.train_step(data_batch, key, deterministic=True)
 
     def sample_grasps(
-        self, data_sample: Dict[str, jax.Array], num_samples: int = 10
+        self, data_sample: Dict[str, jax.Array], num_samples: int = 10,
+        key: Optional[jax.Array] = None,
     ) -> jax.Array:
         """Sample grasps for a single sample."""
         pc_surf = data_sample["pc_surf"]
@@ -483,10 +475,175 @@ class MetaVnnEbmSe3(nnx.Module):
             model=self,
             **self.samp_cfg,
         )
-        H = lang_dyn.sample(batch_size=num_samples)
+        H = lang_dyn.sample(batch_size=num_samples, key=key)
 
         self.unset_precompute()
         return H
+
+
+class MetaMeanFlowSe3(MetaVnnEbmSe3):
+    """GraspMeanFlow (arXiv 2608.03295), GMF-SG variant, on the SE3DIF backbone.
+
+    Same VNN encoder + gripper-point feat-net as ``MetaVnnEbmSe3``; the energy
+    head is replaced by a 6-D average-velocity head (omega, v) in the spatial
+    frame, conditioned on (t, h = t - s). t = 0 is data, t = 1 is the prior
+    (Haar SO(3) x N(0, I)). Flow map (Eq. 23):
+        R_s = exp(-(t - s)[omega]) R_t,   x_s = x_t - (t - s) v
+    Deviations from the paper: non-equivariant SE3DIF backbone (paper: VN-DGCNN
+    + vector-neuron head), no alpha-flow warm-up, no CFG, no EMA.
+    """
+
+    def __init__(self, net_cfg: Dict, opt_cfg=None, samp_cfg=None, rngs: nnx.Rngs = None):
+        net_cfg = {**net_cfg, "feat_net": {**net_cfg["feat_net"], "two_time": True},
+                   "energy_net": {**net_cfg["energy_net"], "out_dim": 6}}
+        super().__init__(net_cfg, opt_cfg, samp_cfg, rngs=rngs)
+
+    def velocity(self, H, s, t, dropout_key=None):
+        """Average velocity over [s, t] at state H_t: (omega [M,3], v [M,3])."""
+        p = self.geometry_encoder(H, self.points_gripper)
+        B = self.latent.shape[0]
+        N = H.shape[0] // B
+        npts = p.shape[1]
+        z = self.latent[:, None, None].repeat(N, axis=1).repeat(npts, axis=2).reshape(B * N, npts, -1)
+        rep = lambda a: a[:, None].repeat(npts, axis=1)
+        psi = self.feat_net(p, rep(t), z, dropout_key=dropout_key, timesteps_h=rep(t - s))
+        out = self.energy_net(psi.reshape(psi.shape[0], -1))
+        return out[:, :3], out[:, 3:]
+
+    def flow_map(self, H, s, t, dropout_key=None):
+        """Phi_{t->s}(H_t)."""
+        w, v = self.velocity(H, s, t, dropout_key)
+        dt = (t - s)[:, None]
+        R = math_utils.so3_exp(-dt * w) @ H[:, :3, :3]
+        return math_utils.make_H(R, H[:, :3, 3] - dt * v)
+
+    def train_step(self, data_batch, key, deterministic: bool = False):
+        self.precompute_pc_feats(pc_surf=data_batch["pc_surf"])
+        H = data_batch["H_grasps"].reshape(-1, 4, 4)
+        key, dkey = jax.random.split(key)
+        l_bd, l_sg = losses.loss_meanflow_sg(H, self, key, None if deterministic else dkey)
+        loss = self.loss_cfg["boundary_loss_weight"] * l_bd + self.loss_cfg["semigroup_loss_weight"] * l_sg
+        self.unset_precompute()
+        return loss, {"loss": loss, "loss_boundary": l_bd, "loss_semigroup": l_sg}
+
+    T_PRIOR, T_DATA = 1.0, 0.0
+
+    def rollout_step(self, H, a, b):
+        """State at time a -> time b."""
+        return self.flow_map(H, b, a)
+
+    def sample_grasps(self, data_sample, num_samples: int = 10, key=None):
+        """K steps from the prior to data; K = samp_cfg['steps'] (1 = one-step)."""
+        if key is None:
+            key = jax.random.PRNGKey(0)
+        self.precompute_pc_feats(pc_surf=data_sample["pc_surf"][None])
+        H = _mf_rollout(self, math_utils.SO3_R3().sample(num_samples, key=key),
+                        int(self.samp_cfg.get("steps", 1)))
+        self.unset_precompute()
+        return H
+
+
+@functools.partial(nnx.jit, static_argnums=2)
+def _mf_rollout(model, H, steps):
+    ts = jnp.linspace(model.T_PRIOR, model.T_DATA, steps + 1)
+    for k in range(steps):
+        one = jnp.ones(H.shape[0])
+        H = model.rollout_step(H, ts[k] * one, ts[k + 1] * one)
+    return H
+
+
+def _project_so3(M, squarings: int = 10):
+    """[n,3,3] -> nearest rotation in Frobenius norm with det = +1, i.e. the paper's
+    SVD projection U diag(1, 1, det(U V^T)) V^T, computed solver-free: the optimum is
+    the top eigenvector of Bar-Itzhack's 4x4 K(M), found by repeated squaring of
+    K + |K|_F I (matmuls only: no cuSOLVER, differentiable, any backend).
+    ponytail: power method; slow only when the top two eigenvalues of K nearly tie,
+    i.e. M has no well-defined nearest rotation anyway."""
+    m = M
+    K = jnp.stack([
+        jnp.stack([m[:, 0, 0] + m[:, 1, 1] + m[:, 2, 2], m[:, 2, 1] - m[:, 1, 2], m[:, 0, 2] - m[:, 2, 0], m[:, 1, 0] - m[:, 0, 1]], -1),
+        jnp.stack([m[:, 2, 1] - m[:, 1, 2], m[:, 0, 0] - m[:, 1, 1] - m[:, 2, 2], m[:, 0, 1] + m[:, 1, 0], m[:, 0, 2] + m[:, 2, 0]], -1),
+        jnp.stack([m[:, 0, 2] - m[:, 2, 0], m[:, 0, 1] + m[:, 1, 0], -m[:, 0, 0] + m[:, 1, 1] - m[:, 2, 2], m[:, 1, 2] + m[:, 2, 1]], -1),
+        jnp.stack([m[:, 1, 0] - m[:, 0, 1], m[:, 0, 2] + m[:, 2, 0], m[:, 1, 2] + m[:, 2, 1], -m[:, 0, 0] - m[:, 1, 1] + m[:, 2, 2]], -1),
+    ], -2)
+    nrm = lambda X: X / (jnp.linalg.norm(X, axis=(-2, -1), keepdims=True) + 1e-30)
+    A = nrm(K + jnp.linalg.norm(K, axis=(-2, -1), keepdims=True) * jnp.eye(4))
+    for _ in range(squarings):
+        A = nrm(A @ A)
+    # A ~ q q^T: take its largest column as q
+    col = jnp.argmax(jnp.linalg.norm(A, axis=-2), -1)
+    q = jnp.take_along_axis(A, col[:, None, None], axis=-1)[..., 0]
+    q = q / jnp.linalg.norm(q, axis=-1, keepdims=True)
+    return jaxlie.SO3(q).as_matrix()
+
+
+class MetaGraspMF(MetaMeanFlowSe3):
+    """GraspMF (Bukhari et al., arXiv 2608.26076): Lie-group MeanFlow with an
+    endpoint head, on the SE3DIF backbone (same as the paper's).
+
+    G = SO(3) x R^3, t = 0 prior (Haar x N(0, I)), t = 1 data. The net predicts
+    the clean grasp X(H, s, t) (9-D matrix -> SVD -> SO(3), plus 3-D translation).
+    Flow map (Eqs. 12-13), a = (t - s) / (1 - s):
+        R' = R exp(a log(R^T R1_hat)),   p' = p + a (p1_hat - p)
+    Losses: CFM anchor at s = t + semigroup consistency (``losses.loss_graspmf``),
+    plus the SE3DIF SDF auxiliary loss. Semigroup stop-gradient placement follows
+    the text (the paper's Alg. 1 is ambiguous).
+    """
+
+    T_PRIOR, T_DATA = 0.0, 1.0
+
+    def __init__(self, net_cfg: Dict, opt_cfg=None, samp_cfg=None, rngs: nnx.Rngs = None):
+        net_cfg = {**net_cfg, "feat_net": {**net_cfg["feat_net"], "two_time": True},
+                   "energy_net": {**net_cfg["energy_net"], "out_dim": 12}}
+        MetaVnnEbmSe3.__init__(self, net_cfg, opt_cfg, samp_cfg, rngs=rngs)
+        # lambda_semi warm-up factor in [0, 1]; set per epoch by train.py (not a Param: not trained/saved)
+        self.semi_ramp = nnx.Variable(jnp.asarray(1.0))
+
+    def set_epoch(self, epoch: int):
+        n = (self.loss_cfg or {}).get("semigroup_warmup_epochs", 0)
+        self.semi_ramp.value = jnp.asarray(min(1.0, epoch / n) if n else 1.0)
+
+    def endpoint(self, H, s, t, dropout_key=None):
+        """Predicted clean grasp: (R1_hat [M,3,3], p1_hat [M,3])."""
+        out = self._head(H, s, t, dropout_key)
+        return _project_so3(out[:, :9].reshape(-1, 3, 3)), out[:, 9:]
+
+    def _head(self, H, s, t, dropout_key=None):
+        w, v = MetaMeanFlowSe3.velocity(self, H, s, t, dropout_key)  # raw head output, split 3 | rest
+        return jnp.concatenate([w, v], -1)
+
+    def velocity(self, H, s, t, dropout_key=None):
+        raise NotImplementedError("GraspMF predicts an endpoint; use endpoint()/flow_map()")
+
+    def flow_map(self, H, s, t, dropout_key=None):
+        """Phi(H, s, t): state at time s -> time t (s <= t < 1 or s < t <= 1)."""
+        R1, p1 = self.endpoint(H, s, t, dropout_key)
+        R, p = H[:, :3, :3], H[:, :3, 3]
+        a = ((t - s) / (1.0 - s))[:, None]
+        R_new = R @ math_utils.so3_exp(a * math_utils.so3_log(jnp.swapaxes(R, 1, 2) @ R1))
+        return math_utils.make_H(R_new, p + a * (p1 - p))
+
+    def rollout_step(self, H, a, b):
+        return self.flow_map(H, a, b)
+
+    def train_step(self, data_batch, key, deterministic: bool = False):
+        self.precompute_pc_feats(pc_surf=data_batch["pc_surf"])
+        H = data_batch["H_grasps"].reshape(-1, 4, 4)
+        key, dkey, ksdf, ksdf_d = jax.random.split(key, 4)
+        l_cfm, l_semi = losses.loss_graspmf(H, self, key, None if deterministic else dkey)
+        lc = self.loss_cfg
+        loss = lc["cfm_loss_weight"] * l_cfm + lc["semigroup_loss_weight"] * self.semi_ramp.value * l_semi
+        metrics = {"loss_cfm": l_cfm, "loss_semigroup": l_semi}
+        if lc.get("sdf_loss_weight", 0) and lc["sdf_loss_weight"] > 0:
+            sdf_pred = self.compute_sdf(data_batch["sdf_xyz"], key=ksdf,
+                                        dropout_key=None if deterministic else ksdf_d)
+            sdf_gt = data_batch["sdf_dist"]
+            if self.net_cfg["feat_net"].get("out_tanh", False):
+                sdf_gt = jnp.clip(sdf_gt, -1.0, 1.0)
+            metrics["loss_sdf"] = losses.loss_sdf(sdf_pred, sdf_gt)
+            loss = loss + lc["sdf_loss_weight"] * metrics["loss_sdf"]
+        self.unset_precompute()
+        return loss, {"loss": loss, **metrics}
 
 
 class MetaVSIGD(nnx.Module):
@@ -627,7 +784,11 @@ class MetaVSIGD(nnx.Module):
         npts = p.shape[1]
         p_bn = p.reshape(B, N * npts, 3)
         p_sdf = self.tform_pc_to_sdf_domain(p_bn)
-        pt_feats = self.pointnet.forward_with_plane_features(self.recon_plane_feat, p_sdf)
+        # upstream runs this lookup under torch.no_grad(): the score must not
+        # differentiate through the feature field w.r.t. the grasp pose
+        pt_feats = jax.lax.stop_gradient(
+            self.pointnet.forward_with_plane_features(self.recon_plane_feat, p_sdf)
+        )
 
         z_ext = pt_feats.reshape(B * N, npts, -1)
         p3 = p_bn.reshape(B * N, npts, 3)
@@ -650,20 +811,62 @@ class MetaVSIGD(nnx.Module):
 
     def compute_sdf(self, pts: jax.Array, key: Optional[jax.Array] = None,
                     dropout_key: Optional[jax.Array] = None) -> jax.Array:
-        pt_feats = self.pointnet.forward_with_plane_features(self.recon_plane_feat, pts)
+        """SDF at data-domain ``pts`` [B, M, 3] (needs dom params + precompute).
+
+        Deviation from upstream: upstream looks up plane features at the raw
+        data-domain points, while the planes live in the SDF domain (``forward``
+        transforms first). We transform here, consistent with ``forward``.
+        """
+        pt_feats = self.pointnet.forward_with_plane_features(
+            self.recon_plane_feat, self.tform_pc_to_sdf_domain(pts)
+        )
         if key is None:
             key = jax.random.PRNGKey(0)
         k = jax.random.uniform(key, pts.shape[:-1])
         feats = self.feat_net(pts, k, pt_feats, dropout_key=dropout_key)
         return feats[..., 0]
 
+    def train_step(self, data_batch: Dict, key: jax.Array, deterministic: bool = False):
+        """Port of upstream MetaVSIGD.train_step (DSM + clamped-SDF loss).
+
+        The pretrained pointnet + VAE are frozen and run deterministically
+        (running BN stats, posterior-mean latent); upstream runs them in train
+        mode (batch BN stats, sampled latent).
+        """
+        self.set_dom_params(data_batch)
+        self.precompute_pc_feats(data_batch["pc_surf"])
+        H = data_batch["H_grasps"].reshape(-1, 4, 4)
+
+        key_dn, key_sdf = jax.random.split(key)
+        key_dn_noise, key_dn_drop = jax.random.split(key_dn)
+        key_sdf_t, key_sdf_drop = jax.random.split(key_sdf)
+        if deterministic:
+            key_dn_drop = key_sdf_drop = None
+
+        loss_denoise = losses.loss_denoise(
+            H=H, model=self, key=key_dn_noise, dropout_key=key_dn_drop, sigma=0.5, eps=1e-5
+        )
+        sdf_pred = self.compute_sdf(data_batch["sdf_xyz"], key=key_sdf_t, dropout_key=key_sdf_drop)
+        sdf_gt = jnp.clip(data_batch["sdf_dist"], -1.0, 1.0)  # feat_net output is tanh
+        loss_sdf = losses.loss_sdf(sdf_pred, sdf_gt)
+
+        loss = (self.loss_cfg["denoise_loss_weight"] * loss_denoise
+                + self.loss_cfg["sdf_loss_weight"] * loss_sdf)
+        self.unset_precompute()
+        self.unset_dom_params()
+        return loss, {"loss": loss, "loss_denoise": loss_denoise, "loss_sdf": loss_sdf}
+
+    def eval_step(self, data_batch, key, **kwargs):
+        return self.train_step(data_batch, key, deterministic=True)
+
     def sample_grasps(self, data_sample: Dict, num_samples: int = 10,
-                      vae_key: Optional[jax.Array] = None) -> jax.Array:
+                      vae_key: Optional[jax.Array] = None,
+                      key: Optional[jax.Array] = None) -> jax.Array:
         pc_surf = data_sample["pc_surf"][None, ...]
         self.set_dom_params(_batch_dom_params(data_sample))
         self.precompute_pc_feats(pc_surf, vae_key=vae_key)
         lang_dyn = AnnLangDynSE3(model=self, **self.samp_cfg)
-        H = lang_dyn.sample(batch_size=num_samples)
+        H = lang_dyn.sample(batch_size=num_samples, key=key)
         self.unset_precompute()
         self.unset_dom_params()
         return H
@@ -688,5 +891,9 @@ def get_meta_module(arch: str, *args, **kwargs):
         return MetaVnnEbmSe3(*args, **kwargs)
     elif arch == "VSIGD":
         return MetaVSIGD(*args, **kwargs)
+    elif arch == "MeanFlowSe3":
+        return MetaMeanFlowSe3(*args, **kwargs)
+    elif arch == "GraspMF":
+        return MetaGraspMF(*args, **kwargs)
     else:
         raise ValueError(f"Unknown arch: {arch}")

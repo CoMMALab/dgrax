@@ -1,0 +1,83 @@
+# VSIGD (VAE) training, full point clouds. Mirrors external/vsigd/configs/train_full.yml.
+# Pointnet + BetaVAE are frozen and loaded from encoder_weights; feat_net/energy_net from scratch.
+# Needs the nglod SDF data (data-dir/mesh2sdf-nglod-600k), which upstream generates.
+data:
+  dataset:
+    data_dir: data-dir
+    sdf_data_subdir: mesh2sdf-nglod-600k
+    signed_dist: true
+    num_grasps: 100      # upstream grasp_density
+    num_pts: 1024        # upstream pc_points
+    num_pts_dist: 1000   # upstream sdf_points
+    data_scale: 8
+  split_fp: data-splits/splitted.yml
+
+train:
+  dataset:
+    aug_rotation: true
+  loader:
+    batch_size: 32
+    shuffle: true
+  render_idxs: [0, 100, 200, 300]
+
+val:
+  do: true
+  dataset:
+    aug_rotation: false
+  loader:
+    batch_size: 32
+    shuffle: false
+  render_idxs: [0, 10]
+
+model:
+  ckpt_dir: runs-dir
+  encoder_weights: runs-dir/jax_weights/vsigd_full_jax.npz
+  network:
+    arch: "VSIGD"
+    feat_net:
+      cond_fn_in: cc
+      cond_fn: film
+      dims: [512, 512, 512, 512, 512, 512, 512, 512, 512, 512]
+      in_dim: 3
+      enc_dim: 132
+      activation: "relu"
+      out_dim: 7
+      latent_size_point_features: 256
+      latent_in: [2, 4, 6, 8]
+      dropout:
+        layers_prob: 0.2
+        layers: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+    energy_net:
+      hidden_dim: 512
+    points:
+      n_points: 30
+      loc: [0.0, 0.0, 0.5]
+      scale: [0.7, 0.5, 0.7]
+    ptvae:
+      hidden_dim: 512
+      latent_dim: 256
+      pn_hidden_dim: 128
+      num_layers: 9
+      plane_resolution: 64
+  sampler:
+    T: 70
+    k_steps: 2
+    T_fit: 50
+    noise_std: 0.5
+    eps: 0.001
+    alpha: 0.001
+    deterministic: false
+
+optimizer:
+  epochs: 30000          # upstream config says 100000; the released ckpt is 30k epochs
+  epoch_save_period: 500
+  render_save_period: 500
+  ams_grad: false
+  lr_per_group:
+    vae_model: -1
+    pointnet: -1
+    feat_net: 0.0001
+    energy_net: 0.0001
+  loss:
+    sdf_loss_weight: 1.0
+    denoise_loss_weight: 1.0

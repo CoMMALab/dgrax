@@ -37,3 +37,26 @@ def jax_save_dict(d: Dict, filepath: Path):
     filepath = Path(filepath)
     np.savez(filepath, allow_pickle=True, **{k: np.asarray(v) for k, v in d.items()})
     logging.info(f" > Dict Saved: {filepath}")
+
+
+from flax import nnx
+
+
+class Frozen(nnx.Variable):
+    """Non-trainable state saved with the model (torch ``requires_grad=False`` param / buffer)."""
+
+
+def state_to_pure(state) -> Dict:
+    """nnx.State -> nested dict of numpy arrays (no flax objects: portable across flax versions)."""
+    return jax.tree_util.tree_map(np.asarray, state.to_pure_dict())
+
+
+def load_state_payload(target_state, saved):
+    """Fill ``target_state`` from a checkpoint entry: pure dict (current) or a
+    legacy flax ``to_state_dict`` entry (only loads under the flax that wrote it)."""
+    import flax
+
+    if isinstance(saved, dict) and saved.get("__format__") == "pure":
+        target_state.replace_by_pure_dict(saved["state"])
+        return target_state
+    return flax.serialization.from_state_dict(target_state, saved)
