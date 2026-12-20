@@ -78,7 +78,7 @@ def loss_graspmf(H: jax.Array, model, key: jax.Array, dropout_key=None):
 
     # anchor: t ~ 0.98 Beta(1.9, 1) + 0.02 U, rescaled to [1e-2, 1]
     mix = jnp.where(jax.random.bernoulli(k[2], 0.98, (n,)),
-                    jax.random.beta(k[3], 1.9, 1.0, (n,)), jax.random.uniform(k[3], (n,)))
+                    jax.random.beta(k[3], 1.9, 1.0, (n,)), jax.random.uniform(k[5], (n,)))
     t = lo + (1 - lo) * mix
     Ht = geo(t)
     Rx, px = model.endpoint(Ht, t, t, dk[0])

@@ -39,47 +39,23 @@ model:
     arch: GraspMF
     vision_encoder:
       latent_size: 132
-    feat_net:
-      dims:
-      - 512
-      - 512
-      - 512
-      - 512
-      - 512
-      - 512
-      - 512
-      - 512
+    feat_net:  # grasp-mf MeanFlowFeatureEncoder (ckpt 2026-05-24 ..._mf-fm,l1-sg,l1,Rfix,sched1k-sdf,2-bs2)
+      dims: [512, 512, 512, 512, 512, 512, 512, 512]
       in_dim: 3
       enc_dim: 132
-      out_dim: 7
+      enc_dim_t: 132
+      out_dim: 64
       latent_size: 132
-      latent_in:
-      - 4
-      norm_layers:
-      - 0
-      - 1
-      - 2
-      - 3
-      - 4
-      - 5
-      - 6
-      - 7
-      use_tanh: false
+      latent_in: [4]
+      norm_layers: [0, 1, 2, 3, 4, 5, 6]
+      use_tanh: true
       weight_norm: true
-      xyz_in_all: false
-      dropout:
-      - 0
-      - 1
-      - 2
-      - 3
-      - 4
-      - 5
-      - 6
-      - 7
+      activation: relu
+      dropout: [0, 1, 2, 3, 4, 5, 6]
       dropout_prob: 0.2
-      latent_dropout: false
-    energy_net:
-      hidden_dim: 512
+    energy_net:  # endpoint head: 9-D rotation (SVD) + 3-D translation
+      hidden_dim: [512, 512]
+      activation: silu
     points:
       n_points: 30
       loc:
@@ -91,7 +67,7 @@ model:
       - 0.5
       - 0.7
   sampler:
-    steps: 5  # paper reports T=1 and T=5
+    steps: 1  # paper reports T=1 and T=5; grasp-mf's own default is 1
 optimizer:
   epochs: 10000  # paper: ~10k epochs
   epoch_save_period: 100
@@ -105,4 +81,4 @@ optimizer:
     cfm_loss_weight: 1.0
     semigroup_loss_weight: 1.0
     semigroup_warmup_epochs: 1000  # lambda_semi ramps 0 -> 1
-    sdf_loss_weight: 1.0
+    sdf_loss_weight: 2.0  # grasp-mf run config

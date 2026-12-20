@@ -111,7 +111,12 @@ class DGrax:
             from lib_nn.meta_modules import MetaGraspMF
 
             model = MetaGraspMF(net_cfg=net_cfg, samp_cfg=samp_cfg, rngs=rngs)
-            _load_train_ckpt(model, weights_path)
+            if weights_path.endswith(".npz"):  # converted grasp-mf weights (scripts/extract_graspmf_weights.py)
+                loaded, skipped = _load_weights(model, weights_path, verbose=verbose)
+                assert skipped == 0, f"{skipped} arrays in {weights_path} did not fit the model"
+                _assert_all_loaded(model, weights_path)
+            else:
+                _load_train_ckpt(model, weights_path)
         else:
             raise ValueError(f"Unknown arch/backend: {arch}")
 
@@ -397,7 +402,7 @@ def _load_weights(model, npz_path: str, *, verbose: bool = False) -> None:
             if (
                 i + 1 < len(parts)
                 and parts[i + 1].isdigit()
-                and p in ("time_embed", "x_embed", "energy_net")
+                and p in ("time_embed", "time_embed_t", "time_embed_s", "x_embed", "energy_net")
             ):
                 remapped += [p, "layers"]
             else:
@@ -414,6 +419,7 @@ def _load_weights(model, npz_path: str, *, verbose: bool = False) -> None:
         )
     if verbose:
         print(f"Loaded {loaded} weight arrays from {npz_path} (skipped {skipped}).")
+    return loaded, skipped
 
 
 def _encode(model, pc_b):
@@ -447,6 +453,18 @@ def _mf_sample(model, key, n):
 
 
 _mf_sample_jit = None
+
+
+def _assert_all_loaded(model, npz_path: str) -> None:
+    """Every Param / Frozen leaf of the model has a counterpart in the npz (no silent random init)."""
+    from flax import nnx
+    from lib_nn.jax_utils import Frozen
+
+    have = {k for k in np.load(npz_path).files}
+    leaves = nnx.state(model, nnx.Any(nnx.Param, Frozen)).flat_state()
+    names = [".".join(str(p) for p in path).replace(".layers.", ".") for path, _ in leaves]
+    missing = [n for n in names if n not in have]
+    assert not missing, f"model leaves not in {npz_path}: {missing[:5]} ({len(missing)} total)"
 
 
 def _load_train_ckpt(model, path: str) -> None:

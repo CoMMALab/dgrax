@@ -1,3 +1,4 @@
+from functools import partial
 """SE(3) energy-based model architecture for grasp diffusion."""
 import functools
 from typing import Dict, Any, Optional, Tuple
@@ -80,7 +81,6 @@ class TimeLatentFeatureEncoder(nnx.Module):
         use_tanh: bool = False,
         latent_dropout: bool = False,
         feats_layers: Optional[list] = None,
-        two_time: bool = False,
         rngs: nnx.Rngs = None,
     ):
         del use_tanh  # source always applies output tanh (self.th); kept for back-compat
@@ -110,12 +110,6 @@ class TimeLatentFeatureEncoder(nnx.Module):
             nnx.Linear(in_dim, enc_dim, rngs=rngs),
             nnx.silu,
         )
-        # flow models (GraspMF): second time (h = t - s) embedded the same way and added
-        self.time_embed_h = nnx.Sequential(
-            GaussianFourierProjection(embed_dim=enc_dim, rngs=rngs),
-            nnx.Linear(enc_dim, enc_dim, rngs=rngs),
-            nnx.silu,
-        ) if two_time else None
 
         dims = [latent_size + enc_dim + in_dim] + dims + [out_dim]
         self.num_layers = len(dims)
@@ -170,7 +164,6 @@ class TimeLatentFeatureEncoder(nnx.Module):
         timesteps: jax.Array,
         latent_vecs=None,
         dropout_key: Optional[jax.Array] = None,
-        timesteps_h: Optional[jax.Array] = None,
     ) -> jax.Array:
         # dropout is active only when a key is threaded in (training); a None key
         # means eval/inference (deterministic), mirroring the source's
@@ -180,8 +173,6 @@ class TimeLatentFeatureEncoder(nnx.Module):
             drop_keys = jax.random.split(dropout_key, self.num_layers + 1)
 
         t_emb = self.time_embed(timesteps)
-        if timesteps_h is not None:
-            t_emb = t_emb + self.time_embed_h(timesteps_h)
         x_emb = self.x_embed(input)
         xyz = x_emb + t_emb
 
@@ -222,6 +213,58 @@ class TimeLatentFeatureEncoder(nnx.Module):
         x = jnp.tanh(x)
 
         return x
+
+
+class MeanFlowFeatureEncoder(nnx.Module):
+    """Two-time feature net of GraspMF (port of grasp-mf's MeanFlowFeatureEncoder).
+
+    Current time t and target time s get separate Fourier embeddings (width enc_dim_t each),
+    concatenated and added to the point embedding repeated twice (so enc_dim == enc_dim_t).
+    Unlike the SE3DIF net, latent_in layers take [x, x0] on top of their normal input width.
+    """
+
+    def __init__(self, latent_size: int, dims: list, in_dim: int = 3, enc_dim: int = 132,
+                 enc_dim_t: int = 132, out_dim: int = 64, dropout=None, dropout_prob: float = 0.0,
+                 norm_layers=(), latent_in=(), weight_norm: bool = True, activation: str = "relu",
+                 use_tanh: bool = True, rngs: nnx.Rngs = None):
+        assert enc_dim == enc_dim_t, "point embedding is added to [t_emb, s_emb]: enc_dim must equal enc_dim_t"
+        emb = lambda: nnx.Sequential(GaussianFourierProjection(embed_dim=enc_dim_t, rngs=rngs),
+                                     nnx.Linear(enc_dim_t, enc_dim_t, rngs=rngs), nnx.silu)
+        self.time_embed_t, self.time_embed_s = emb(), emb()
+        self.x_embed = nnx.Sequential(nnx.Linear(in_dim, enc_dim, rngs=rngs), nnx.silu)
+        dims = [latent_size + 2 * enc_dim + in_dim] + list(dims) + [out_dim]
+        self.num_layers = len(dims)
+        self.latent_in, self.dropout, self.dropout_prob = tuple(latent_in), dropout, dropout_prob
+        self.use_tanh = use_tanh
+        self.acti = {"relu": nnx.relu, "silu": nnx.silu, "gelu": partial(jax.nn.gelu, approximate=False)}[activation]
+        assert weight_norm or not norm_layers, "LayerNorm variant (weight_norm=False) not ported"
+        layers = []
+        for l in range(self.num_layers - 1):
+            d_in = dims[l] + (dims[0] if l in self.latent_in else 0)
+            wn = weight_norm and l in norm_layers
+            layers.append(WeightNormLinear(d_in, dims[l + 1], rngs=rngs) if wn else nnx.Linear(d_in, dims[l + 1], rngs=rngs))
+        self.linear_layers = nnx.List(layers)
+
+    def __call__(self, x_in, timesteps, latent_vecs, dropout_key=None, timesteps_s=None):
+        """timesteps = current time t, timesteps_s = target time (defaults to t, as for the SDF head)."""
+        if timesteps_s is None:
+            timesteps_s = timesteps
+        keys = None if dropout_key is None else jax.random.split(dropout_key, self.num_layers + 1)
+        ts = jnp.concatenate([self.time_embed_t(timesteps), self.time_embed_s(timesteps_s)], -1)
+        xt = jnp.tile(self.x_embed(x_in), 2) + ts
+        if keys is not None:
+            latent_vecs = TimeLatentFeatureEncoder._dropout(latent_vecs, keys[0], 0.2)
+        x0 = jnp.concatenate([latent_vecs, xt, x_in], -1)
+        x = x0
+        for l, lin in enumerate(self.linear_layers):
+            if l in self.latent_in:
+                x = jnp.concatenate([x, x0], -1)
+            x = lin(x)
+            if l < self.num_layers - 2:
+                x = self.acti(x)
+                if keys is not None and self.dropout is not None and l in self.dropout:
+                    x = TimeLatentFeatureEncoder._dropout(x, keys[l + 1], self.dropout_prob)
+        return jnp.tanh(x) if self.use_tanh else x
 
 
 class MetaSE3DiffField(nnx.Module):
@@ -273,7 +316,11 @@ class MetaSE3DiffField(nnx.Module):
         cfg_feat_enc = net_cfg["feat_net"]
         latent_size = cfg_feat_enc["latent_size"]
 
-        self.feat_net = TimeLatentFeatureEncoder(
+        self.feat_net = self._make_feat_net(cfg_feat_enc, latent_size, rngs)
+        self._make_head(net_cfg, cfg_points, cfg_feat_enc, rngs)
+
+    def _make_feat_net(self, cfg_feat_enc, latent_size, rngs):
+        return TimeLatentFeatureEncoder(
             latent_size=latent_size,
             dims=cfg_feat_enc["dims"],
             in_dim=cfg_feat_enc.get("in_dim", 3),
@@ -283,11 +330,12 @@ class MetaSE3DiffField(nnx.Module):
             norm_layers=cfg_feat_enc.get("norm_layers", ()),
             weight_norm=cfg_feat_enc.get("weight_norm", True),
             feats_layers=cfg_feat_enc.get("feats_layers", None),
-            two_time=cfg_feat_enc.get("two_time", False),
             rngs=rngs,
         )
 
+    def _make_head(self, net_cfg, cfg_points, cfg_feat_enc, rngs):
         cfg_energy = net_cfg["energy_net"]
+        act = {"relu": nnx.relu, "silu": nnx.silu}[cfg_energy.get("activation", "relu")]
         in_dim = cfg_points["n_points"] * cfg_feat_enc["out_dim"]
         if cfg_energy.get("in_dim_aux", None) is not None:
             in_dim += cfg_energy["in_dim_aux"]
@@ -301,14 +349,14 @@ class MetaSE3DiffField(nnx.Module):
                 dim_out = hidden_dim[i]
                 energy_layers.append(nnx.Linear(dim_in, dim_out, rngs=rngs))
                 energy_layers.append(nnx.LayerNorm(dim_out, rngs=rngs))
-                energy_layers.append(nnx.relu)
+                energy_layers.append(act)
             energy_layers.append(nnx.Linear(hidden_dim[-1], out_dim, rngs=rngs))
             self.energy_net = nnx.Sequential(*energy_layers)
         else:
             self.energy_net = nnx.Sequential(
                 nnx.Linear(in_dim, hidden_dim, rngs=rngs),
                 nnx.LayerNorm(hidden_dim, rngs=rngs),
-                nnx.relu,
+                act,
                 nnx.Linear(hidden_dim, out_dim, rngs=rngs),
             )
 
@@ -531,8 +579,7 @@ class MetaGraspMF(MetaSE3DiffField):
     T_PRIOR, T_DATA = 0.0, 1.0
 
     def __init__(self, net_cfg: Dict, opt_cfg=None, samp_cfg=None, rngs: nnx.Rngs = None):
-        net_cfg = {**net_cfg, "feat_net": {**net_cfg["feat_net"], "two_time": True},
-                   "energy_net": {**net_cfg["energy_net"], "out_dim": 12}}
+        net_cfg = {**net_cfg, "energy_net": {**net_cfg["energy_net"], "out_dim": 12}}
         super().__init__(net_cfg, opt_cfg, samp_cfg, rngs=rngs)
         # lambda_semi warm-up factor in [0, 1]; set per epoch by train.py (not a Param: not trained/saved)
         self.semi_ramp = nnx.Variable(jnp.asarray(1.0))
@@ -541,20 +588,28 @@ class MetaGraspMF(MetaSE3DiffField):
         n = (self.loss_cfg or {}).get("semigroup_warmup_epochs", 0)
         self.semi_ramp.value = jnp.asarray(min(1.0, epoch / n) if n else 1.0)
 
+    def _make_feat_net(self, c, latent_size, rngs):
+        return MeanFlowFeatureEncoder(
+            latent_size=latent_size, dims=c["dims"], in_dim=c.get("in_dim", 3), enc_dim=c.get("enc_dim", 132),
+            enc_dim_t=c.get("enc_dim_t", 132), out_dim=c.get("out_dim", 64), dropout=c.get("dropout"),
+            dropout_prob=c.get("dropout_prob", 0.2), norm_layers=tuple(c.get("norm_layers", ())),
+            latent_in=tuple(c.get("latent_in", ())), weight_norm=c.get("weight_norm", True),
+            activation=c.get("activation", "relu"), use_tanh=c.get("use_tanh", True), rngs=rngs)
+
     def endpoint(self, H, s, t, dropout_key=None):
         """Predicted clean grasp: (R1_hat [M,3,3], p1_hat [M,3])."""
         out = self._head(H, s, t, dropout_key)
         return _project_so3(out[:, :9].reshape(-1, 3, 3)), out[:, 9:]
 
     def _head(self, H, s, t, dropout_key=None):
-        """Raw 12-D head output at state H, conditioned on (t, h = t - s)."""
+        """Raw 12-D head output for state H at current time s, conditioned on (s, target t)."""
         p = self.geometry_encoder(H, self.points_gripper)
         B = self.latent.shape[0]
         N = H.shape[0] // B
         npts = p.shape[1]
         z = self.latent[:, None, None].repeat(N, axis=1).repeat(npts, axis=2).reshape(B * N, npts, -1)
         rep = lambda a: a[:, None].repeat(npts, axis=1)
-        psi = self.feat_net(p, rep(t), z, dropout_key=dropout_key, timesteps_h=rep(t - s))
+        psi = self.feat_net(p, rep(s), z, dropout_key=dropout_key, timesteps_s=rep(t))
         return self.energy_net(psi.reshape(psi.shape[0], -1))
 
     def flow_map(self, H, s, t, dropout_key=None):
