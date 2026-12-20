@@ -37,7 +37,7 @@ The model works in an object-centred, `data_scale`-scaled frame; `DGrax`
 mean-centres the point cloud internally and returns/accepts grasps in your input
 frame (metres), so it composes directly with IK/motion planners. Pass
 `center=False` if your cloud is already object-centred. The underlying meta-module
-(for score-gradient/guided use, as in `diffusion_ik.py`) is available via `gd.model`.
+(for score-gradient/guided use) is available via `gd.model`.
 
 ### Choosing a backend
 
@@ -97,10 +97,7 @@ rmdir grasp-diffusion-jax
 |-- test.py                    # evaluate a checkpoint on train/val/test split
 |-- train.py                   # train the diffusion model
 |-- visualize_grasps.py        # sample and visualize diffusion grasps in viser
-|-- visualize_problem.py       # inspect robot + object + point-cloud setup
-|-- visualize_test_data.py     # inspect bundled test-pc/test-grasps arrays
-|-- diffusion_ik.py            # JAX diffusion-augmented IK solver
-`-- example_diffusion_ik.py    # interactive Panda IK demo
+`-- visualize_test_data.py     # inspect bundled test-pc/test-grasps arrays
 ```
 
 <!-- ## Setup

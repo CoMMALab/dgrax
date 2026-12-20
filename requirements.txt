@@ -137,7 +137,6 @@ Pygments @ file:///home/conda/feedstock_root/build_artifacts/pygments_1774796700
 pyliblzfse==0.4.1
 PyOpenGL==3.1.10
 pyparsing==3.2.5
--e git+https://github.com/commalab/pyroffi@1c2710f363c1ebdc17d914c3a9f3dacf967b4bdd#egg=pyroffi
 PySide6==6.10.2
 PySocks @ file:///home/conda/feedstock_root/build_artifacts/pysocks_1733217236728/work
 python-dateutil @ file:///home/conda/feedstock_root/build_artifacts/bld/rattler-build_python-dateutil_1751104122/work
