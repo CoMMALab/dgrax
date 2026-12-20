@@ -183,8 +183,9 @@ The code is released under the [MIT License](LICENSE). See the data license note
 
 Original implementations:
 [SE(3)-DiffusionFields](https://github.com/robotgradient/grasp_diffusion) ·
-[VSIGD](https://github.com/stalhabukhari/vsigd).
-The GraspMF port and released weights are used with permission of the authors of [3].
+[VSIGD](https://github.com/stalhabukhari/vsigd) ·
+[GraspMF](https://github.com/stalhabukhari/FastGraspGen).
+
 
 [1] J. Urain, N. Funk, J. Peters, and G. Chalvatzaki, *SE(3)-DiffusionFields: Learning Smooth Cost Functions for Joint Grasp and Motion Optimization Through Diffusion*, ICRA 2023. https://arxiv.org/abs/2209.03855
 
