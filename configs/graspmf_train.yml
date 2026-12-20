@@ -37,6 +37,7 @@ model:
     arch: GraspMF
     vision_encoder:
       type: vn_dgcnn  # vn_pointnet = SE3DIF's original encoder
+      width_mult: 2.1  # 0.88M params, matches vn_pointnet's 0.87M
       latent_size: 132
     feat_net:
       dims:

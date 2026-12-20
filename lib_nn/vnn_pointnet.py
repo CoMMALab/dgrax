@@ -183,7 +183,10 @@ def make_vision_encoder(cfg: dict, rngs: nnx.Rngs):
     if kind == "vn_pointnet":
         return VNNPointnet2(out_features=cfg["latent_size"], rngs=rngs)
     if kind == "vn_dgcnn":
-        return FullPrecision(VNDGCNN(out_features=cfg["latent_size"], k=cfg.get("k", 20), rngs=rngs))
+        m = cfg.get("width_mult", 1.0)  # scales all channel widths (params grow ~m^2)
+        widths = tuple(int(round(c * m)) for c in (21, 21, 42, 85))
+        return FullPrecision(VNDGCNN(out_features=cfg["latent_size"], k=cfg.get("k", 20),
+                                     widths=widths, hidden=int(round(341 * m)), rngs=rngs))
     raise ValueError(f"unknown vision_encoder type {kind!r}")
 
 
@@ -196,7 +199,7 @@ if __name__ == "__main__":
     pc = jax.random.normal(jax.random.PRNGKey(0), (2, 1024, 3)) * 0.3
     R = jnp.asarray(Rotation.random(random_state=1).as_matrix(), jnp.float32)
     for kind in ("vn_pointnet", "vn_dgcnn"):
-        enc = make_vision_encoder({"type": kind, "latent_size": 132}, nnx.Rngs(0))
+        enc = make_vision_encoder({"type": kind, "latent_size": 132, "width_mult": 2.1}, nnx.Rngs(0))
         z, zr = enc(pc).reshape(2, -1, 3), enc(pc @ R.T).reshape(2, -1, 3)
         err = float(jnp.abs(zr - z @ R.T).max() / jnp.abs(z).max())
         n = sum(x.size for x in jax.tree.leaves(nnx.state(enc, nnx.Param)))
