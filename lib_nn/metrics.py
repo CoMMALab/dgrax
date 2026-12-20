@@ -34,7 +34,7 @@ def empirical_emd(
         R12 = jnp.einsum("bmn,knd->bkmd", R_eval.transpose(0, 2, 1), R_sample)
         R12_ = R12.reshape(-1, 3, 3)
 
-        R_dist_ = 1.0 - jnp.abs(jnp.einsum("bij,bij->b", R12_, jnp.eye(3)))
+        R_dist_ = 1.0 - jnp.abs(jnp.einsum("bij,ij->b", R12_, jnp.eye(3)))
         R_dist = R_dist_.reshape(R12.shape[0], R12.shape[1])
 
         distance = xyz_dist + R_dist
