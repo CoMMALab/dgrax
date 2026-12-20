@@ -12,11 +12,22 @@ from lib_nn import jax_utils
 from lib_nn import math_utils
 from lib_nn import losses
 from lib_nn import geometry_encoder_maps
-from lib_nn.vnn_pointnet import make_vision_encoder
 from lib_nn.langevin_dynamics import AnnLangDynSE3
 from lib_nn.lib_pointvae.conv_pointnet import ConvPointnet
 from lib_nn.lib_pointvae.autoencoder import BetaVAE
 from lib_nn.nets_feature_net_vsigd import TimeLatentFeatureEncoderFiLM
+
+
+def make_vision_encoder(cfg: dict, rngs: nnx.Rngs):
+    """net_cfg["vision_encoder"] -> encoder module: pc [B, N, 3] -> latent [B, latent_size]."""
+    if cfg.get("type") == "graspgenx_ptv3":
+        from lib_nn.ptv3 import PTV3Encoder
+
+        assert cfg["latent_size"] == 512, "GraspGenX PTV3 outputs 512-D"
+        return PTV3Encoder(cfg["weights"], cfg["input_scale"])
+    from lib_nn.vnn_pointnet import VNNPointnet2  # SE3DIF's encoder (pretrained baseline ckpt)
+
+    return VNNPointnet2(out_features=cfg["latent_size"], rngs=rngs)
 
 
 class GaussianFourierProjection(nnx.Module):

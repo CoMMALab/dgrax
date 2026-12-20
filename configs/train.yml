@@ -31,16 +31,17 @@ model:
   network:
     arch: "SE3DiffField"
     vision_encoder:
-      type: vn_dgcnn  # vn_pointnet = SE3DIF's original encoder
-      width_mult: 2.1  # 0.88M params, matches vn_pointnet's 0.87M
-      latent_size: 132
+      type: graspgenx_ptv3  # frozen GraspGenX PTV3 (lib_nn/ptv3.py)
+      weights: runs-dir/jax_weights/graspgenx_ptv3_gen.npz
+      input_scale: 0.125  # 1 / data_scale: back to meters
+      latent_size: 512
     feat_net:
       # parameters for the feature encoder (TimeLatentFeatureEncoder)
       dims: [512, 512, 512, 512, 512, 512, 512, 512]
       in_dim: 3
       enc_dim: 132
       out_dim: 7
-      latent_size: 132
+      latent_size: 512
       latent_in: [4]
       norm_layers: [0, 1, 2, 3, 4, 5, 6, 7]
       use_tanh: false
@@ -68,7 +69,7 @@ optimizer:
   render_save_period: 200
   ams_grad: false
   lr_per_group:
-    vision_encoder: 0.0001
+    vision_encoder: -1  # frozen
     feat_net: 0.0001
     energy_net: 0.0001
   loss:

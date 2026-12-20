@@ -79,7 +79,8 @@ def baseline():
         "sdf_dist": jnp.asarray(rng.uniform(-0.5, 0.5, pc.shape[:2]), jnp.float32),
     }
     run("baseline", model, cfg["optimizer"]["lr_per_group"], batch, "SE3DiffField")
-    assert "vision_encoder" in str(train.trainable_filter(cfg["optimizer"]["lr_per_group"]))
+    assert "vision_encoder" not in str(train.trainable_filter(cfg["optimizer"]["lr_per_group"])), \
+        "frozen PTV3 encoder must not be trained"
     return model, {"pc_surf": pc[0]}
 
 

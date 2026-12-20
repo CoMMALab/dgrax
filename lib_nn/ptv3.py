@@ -17,6 +17,7 @@ eps 1e-3, LayerNorm eps 1e-5, exact GELU, 1/sqrt(head_dim) attention scale.
 from functools import partial
 
 import jax
+from flax import nnx
 import jax.numpy as jnp
 import numpy as np
 
@@ -106,7 +107,7 @@ def _pool(p, pre, x, grid, valid, cap):
 
 
 DEPTHS = (2, 2, 2, 6, 2)
-CAPS = (1024, 1024, 512, 192, 48)
+CAPS = (1024, 1024, 640, 256, 64)
 HEADS = (2, 4, 8, 16, 32)
 
 
@@ -116,8 +117,9 @@ def encode(p, pc, caps=CAPS):
 
     caps[s] = slots for stage s (caps[0] must be >= N). If a stage has more voxels than its cap,
     ``overflow`` is True and the result is wrong: raise the caps. Default CAPS cover every split
-    object (max voxels seen at stages 1-4 over full clouds and partial views: 841, 455, 117, 25).
-    Smaller caps are faster (all-1024 caps: ~23 ms/object on an A5000; CAPS: ~7 ms).
+    object with margin for rotation augmentation (max voxels seen at stages 1-4 over full
+    clouds and partial views: 841, 455, 117, 25). Smaller caps are faster (all-1024: ~23 ms
+    per object on an A5000).
     """
     N = pc.shape[0]
     assert caps[0] >= N
@@ -140,6 +142,31 @@ def encode(p, pc, caps=CAPS):
     emb = jnp.sum(jnp.where(valid[:, None], x, 0.0), 0) / jnp.sum(valid)
     return emb, jnp.stack(counts), overflow
 
+
+
+class PTV3Encoder(nnx.Module):
+    """Frozen GraspGenX PTV3 as a model's vision encoder: pc [B, N, 3] -> [B, 512].
+
+    ``input_scale`` maps the model's point frame to meters (1 / data_scale); the dataset already
+    centers the cloud at its mean, which is GraspGenX's object frame. Weights are
+    jax_utils.External: not trained, not checkpointed, reloaded from ``weights``. An object
+    that overflows ptv3.CAPS gets a NaN embedding.
+    """
+
+    def __init__(self, weights: str, input_scale: float):
+        from lib_nn.jax_utils import External
+
+        self.input_scale = input_scale
+        self.names = tuple(load_params(weights).keys())  # static; values below
+        for k, v in load_params(weights).items():
+            setattr(self, k.replace(".", "__"), External(v))
+
+    def __call__(self, pc: jax.Array) -> jax.Array:
+        p = {k: getattr(self, k.replace(".", "__")).value for k in self.names}
+        emb, _, of = jax.vmap(lambda x: encode(p, x))(pc * self.input_scale)
+        # a stage-cap overflow would give a silently wrong embedding: make it NaN instead, so the
+        # loss / grasps go NaN visibly (no host callback: not every jaxlib build has GPU callbacks)
+        return jnp.where(of[:, None], jnp.nan, emb)
 
 if __name__ == "__main__":
     # parity with GraspGenX's PyTorch encoder (stable-sort reference, see scripts/export_graspgenx_ptv3.py).
