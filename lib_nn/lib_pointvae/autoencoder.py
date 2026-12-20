@@ -1,6 +1,6 @@
 """JAX/Flax-NNX port of VSIGD's BetaVAE over tri-plane features.
 
-Faithful port of ``external/vsigd/lib_nn/lib_pointvae/autoencoder.py``. At
+Faithful port of the original VSIGD ``lib_nn/lib_pointvae/autoencoder.py``. At
 inference the encoder/decoder run in eval mode (BatchNorm uses running stats);
 ``reparameterize`` is stochastic (sampled with an explicit key) but can be forced
 to the mean for deterministic parity checks. Frozen (pretrained) at inference.

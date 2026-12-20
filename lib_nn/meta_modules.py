@@ -216,7 +216,7 @@ class TimeLatentFeatureEncoder(nnx.Module):
 
 
 class MeanFlowFeatureEncoder(nnx.Module):
-    """Two-time feature net of GraspMF (port of grasp-mf's MeanFlowFeatureEncoder).
+    """Two-time feature net of GraspMF (port of the reference MeanFlowFeatureEncoder, Bukhari et al. 2026).
 
     Current time t and target time s get separate Fourier embeddings (width enc_dim_t each),
     concatenated and added to the point embedding repeated twice (so enc_dim == enc_dim_t).
@@ -657,7 +657,7 @@ class MetaGraspMF(MetaSE3DiffField):
 class MetaVSIGD(nnx.Module):
     """VSIGD (VAE-based) grasp-diffusion backend.
 
-    Faithful JAX/Flax-NNX port of ``external/vsigd``'s ``MetaVSIGD``. Replaces the
+    Faithful JAX/Flax-NNX port of the original VSIGD implementation's ``MetaVSIGD``. Replaces the
     baseline's VNN encoder with a pretrained ``ConvPointnet`` tri-plane encoder +
     ``BetaVAE`` over the plane features, and uses a FiLM-conditioned feat-net.
     Object conditioning requires per-object domain params (mesh normalization),

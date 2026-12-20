@@ -111,7 +111,7 @@ class DGrax:
             from lib_nn.meta_modules import MetaGraspMF
 
             model = MetaGraspMF(net_cfg=net_cfg, samp_cfg=samp_cfg, rngs=rngs)
-            if weights_path.endswith(".npz"):  # converted grasp-mf weights (scripts/extract_graspmf_weights.py)
+            if weights_path.endswith(".npz"):  # released GraspMF weights (.npz)
                 loaded, skipped = _load_weights(model, weights_path, verbose=verbose)
                 assert skipped == 0, f"{skipped} arrays in {weights_path} did not fit the model"
                 _assert_all_loaded(model, weights_path)

@@ -39,7 +39,7 @@ model:
     arch: GraspMF
     vision_encoder:
       latent_size: 132
-    feat_net:  # grasp-mf MeanFlowFeatureEncoder (ckpt 2026-05-24 ..._mf-fm,l1-sg,l1,Rfix,sched1k-sdf,2-bs2)
+    feat_net:  # MeanFlowFeatureEncoder of Bukhari et al. 2026 (arXiv:2608.26076)
       dims: [512, 512, 512, 512, 512, 512, 512, 512]
       in_dim: 3
       enc_dim: 132
@@ -67,7 +67,7 @@ model:
       - 0.5
       - 0.7
   sampler:
-    steps: 1  # paper reports T=1 and T=5; grasp-mf's own default is 1
+    steps: 1  # paper reports T=1 and T=5; the reference default is 1
 optimizer:
   epochs: 10000  # paper: ~10k epochs
   epoch_save_period: 100
@@ -81,4 +81,4 @@ optimizer:
     cfm_loss_weight: 1.0
     semigroup_loss_weight: 1.0
     semigroup_warmup_epochs: 1000  # lambda_semi ramps 0 -> 1
-    sdf_loss_weight: 2.0  # grasp-mf run config
+    sdf_loss_weight: 2.0  # reference training config

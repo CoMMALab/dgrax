@@ -1,6 +1,6 @@
 """VSIGD FiLM-conditioned Time+Latent feature encoder (JAX/Flax-NNX).
 
-Faithful port of ``external/vsigd/lib_nn/feature_net.py``'s
+Faithful port of the original VSIGD ``lib_nn/feature_net.py``'s
 ``TimeLatentFeatureEncoder`` in the config the released checkpoints use:
 ``cond_fn_in='cc'`` (concatenated latent at the input) and ``cond_fn='film'``
 (FiLM conditioning at the ``latent_in`` layers). Weight-normed linears + output

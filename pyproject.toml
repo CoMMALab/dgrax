@@ -5,42 +5,51 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "grasp-diffusion-jax"
 version = "0.1.0"
-description = "SE(3) energy-based grasp diffusion model (JAX/Flax) with a pipeline-friendly generate/score API."
+description = "SE(3) grasp generation in JAX/Flax: SE3DiffField, VSIGD and GraspMF with a pipeline-friendly generate/score API."
 readme = "README.md"
 requires-python = ">=3.10"
-license = { text = "MIT" }
+license = { file = "LICENSE" }
 authors = [{ name = "Sai" }]
+keywords = ["robotics", "grasping", "diffusion", "flow matching", "jax"]
+classifiers = [
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
 dependencies = [
     "numpy",
+    "scipy",
     "pyyaml",
-    "jax",
-    "jaxlib",
+    "jax>=0.4.30",
     "flax>=0.10",
+    "jaxlie",
 ]
 
 [project.optional-dependencies]
-# Visualization / interactive demos (visualize_grasps.py, IK demos).
-demo = ["trimesh", "viser"]
-# Training + evaluation (train.py / test.py).
-train = [
-    "optax",
-    "orbax-checkpoint",
-    "tensorboardX",
-    "h5py",
-    "trimesh",
-    "tqdm",
-]
-# PyTorch -> JAX weight conversion (scripts/extract_pytorch_weights.py).
-convert = ["torch"]
+# NVIDIA GPU support (CUDA 12 wheels).
+cuda = ["jax[cuda12]"]
+# Visualization (visualize_grasps.py, visualize_test_data.py).
+vis = ["viser", "trimesh", "open3d"]
+# Training / evaluation (train.py, test.py, scripts/precompute_partial_pc.py).
+# TensorBoard logging is optional: train.py falls back to a JSONL logger without it.
+train = ["optax", "h5py", "trimesh", "open3d", "rich", "embreex", "rtree"]
+# Dataset curation (data_prep.py, data_curate.py).
+data = ["trimesh", "open3d", "rich", "pandas", "matplotlib", "embreex", "rtree"]
+all = ["grasp-diffusion-jax[vis,train,data]"]
+
+[project.urls]
+Repository = "https://github.com/CoMMALab/grasp-diffusion-jax"
 
 [tool.setuptools]
-# Keep lib_nn / lib_data importable as their existing top-level names so the
-# trainer, demos and scripts continue to work unchanged.
+# lib_nn / lib_data stay importable under their top-level names so the trainer
+# and scripts work unchanged.
 packages = [
     "grasp_diffusion",
     "grasp_diffusion.configs",
     "lib_nn",
+    "lib_nn.lib_pointvae",
     "lib_data",
+    "lib_data.optix_raycast",
 ]
 
 [tool.setuptools.package-data]

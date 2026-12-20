@@ -4,7 +4,7 @@ Run from grasp-diffusion-jax/ directory:
     python scripts/jax_inference.py
 
 Requires flax to be installed (pip install flax).
-Weights must have been extracted first (scripts/extract_pytorch_weights.py).
+Expects the released SE3DiffField weights (.npz) under runs-dir/jax_weights/.
 """
 import sys
 import os

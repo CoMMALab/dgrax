@@ -1,5 +1,5 @@
 # VSIGD (VAE-based) backend -- full point cloud model (train-full, 30k epochs).
-# Ported from external/vsigd/runs-dir/train-full/train_full.yml. The pointnet +
+# Ported from the original VSIGD full-pc config. The pointnet +
 # BetaVAE encoder is pretrained/frozen; only feat_net + energy_net were trained.
 data:
   dataset:

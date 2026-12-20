@@ -1,6 +1,6 @@
 """JAX/Flax-NNX port of VSIGD's ConvPointnet tri-plane encoder.
 
-Faithful port of ``external/vsigd/lib_nn/lib_pointvae/conv_pointnet.py``. Produces
+Faithful port of the original VSIGD ``lib_nn/lib_pointvae/conv_pointnet.py``. Produces
 three 64x64 feature planes (xz, xy, yz) from a point cloud and samples per-query
 features via bilinear ``grid_sample``. Data stays in PyTorch NCHW layout so the
 loaded weights transfer directly. Frozen at inference (pretrained encoder).

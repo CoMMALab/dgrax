@@ -8,7 +8,6 @@ dist/
 __pycache__/
 *.pyc
 
-external/*
 
 
 lib_data/optix_raycast/libraycast.so

@@ -1,5 +1,5 @@
 # vsigd, partial point clouds (vsigd partial_pc protocol; copy of vsigd_train_full.yml otherwise).
-# VSIGD (VAE) training, full point clouds. Mirrors external/vsigd/configs/train_full.yml.
+# VSIGD (VAE) training, full point clouds. Mirrors the original VSIGD training config.
 # Pointnet + BetaVAE are frozen and loaded from encoder_weights; feat_net/energy_net from scratch.
 # Needs the nglod SDF data (data-dir/mesh2sdf-nglod-600k), which upstream generates.
 data:

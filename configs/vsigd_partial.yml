@@ -1,5 +1,5 @@
 # VSIGD (VAE-based) backend -- partial point cloud model (train-partial, 3k epochs).
-# Ported from external/vsigd/runs-dir/train-partial/train_partial.yml. The pointnet +
+# Ported from the original VSIGD partial-pc config. The pointnet +
 # BetaVAE encoder is pretrained/frozen; only feat_net + energy_net were trained.
 data:
   dataset:
