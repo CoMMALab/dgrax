@@ -36,10 +36,7 @@ model:
   network:
     arch: GraspMF
     vision_encoder:
-      type: graspgenx_ptv3  # frozen GraspGenX PTV3 (lib_nn/ptv3.py)
-      weights: runs-dir/jax_weights/graspgenx_ptv3_gen.npz
-      input_scale: 0.125  # 1 / data_scale: back to meters
-      latent_size: 512
+      latent_size: 132
     feat_net:
       dims:
       - 512
@@ -53,7 +50,7 @@ model:
       in_dim: 3
       enc_dim: 132
       out_dim: 7
-      latent_size: 512
+      latent_size: 132
       latent_in:
       - 4
       norm_layers:
@@ -99,7 +96,7 @@ optimizer:
   render_save_period: 200
   ams_grad: false
   lr_per_group:
-    vision_encoder: -1  # frozen
+    vision_encoder: 0.0001
     feat_net: 0.0001
     energy_net: 0.0001
   loss:

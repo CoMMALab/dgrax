@@ -46,11 +46,6 @@ class Frozen(nnx.Variable):
     """Non-trainable state saved with the model (torch ``requires_grad=False`` param / buffer)."""
 
 
-class External(nnx.Variable):
-    """Non-trainable weights reloaded from their own file when the model is built (e.g. the
-    155 MB frozen GraspGenX encoder): neither trained nor written into checkpoints."""
-
-
 def state_to_pure(state) -> Dict:
     """nnx.State -> nested dict of numpy arrays (no flax objects: portable across flax versions)."""
     return jax.tree_util.tree_map(np.asarray, state.to_pure_dict())
